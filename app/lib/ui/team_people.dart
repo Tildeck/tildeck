@@ -294,9 +294,17 @@ class RoleField extends StatelessWidget {
   }
 }
 
-typedef LostAccess = ({List<SharedVault> vaults, bool couldEdit});
+typedef LostAccess = ({List<SharedVault> vaults, bool couldEdit, List<LinkedCloud> clouds});
 
-LostAccess accessOf(SharedTeam team, Iterable<String> accounts, {String? inVault}) {
+typedef LinkedCloud = ({SharedVault vault, CloudLinkEntry link});
+
+LostAccess accessOf(
+  SharedTeam team,
+  Iterable<String> accounts, {
+  String? inVault,
+  Set<String> stayingAsReaders = const {},
+}) {
+  final leaving = accounts.where((account) => !stayingAsReaders.contains(account));
   final lost = [
     for (final MapEntry(key: id, value: shared) in team.vaults.entries)
       if ((inVault == null || inVault == id) && accounts.any((account) => team.roleIn(id, account) != null)) shared,
@@ -307,6 +315,11 @@ LostAccess accessOf(SharedTeam team, Iterable<String> accounts, {String? inVault
       (shared) =>
           accounts.any((account) => (team.roleIn(shared.vaultId, account) ?? TeamRole.reader) != TeamRole.reader),
     ),
+    clouds: [
+      for (final shared in lost)
+        if (leaving.any((account) => team.roleIn(shared.vaultId, account) != null))
+          for (final link in shared.cloudLinks) (vault: shared, link: link),
+    ],
   );
 }
 
@@ -353,12 +366,52 @@ class LostAccessWarning extends StatelessWidget {
             summary: '',
             children: [HostsToChange(lost)],
           ),
+        if (lost.clouds.isNotEmpty)
+          FormFold(
+            key: const ValueKey('cloudsToChange'),
+            icon: Icons.cloud_outlined,
+            title: t.teamCloudsToChange(lost.clouds.length),
+            summary: '',
+            children: [CloudsToChange(lost.clouds)],
+          ),
       ],
     );
   }
 }
 
 List<HostEntry> _hostsOf(LostAccess lost) => [for (final vault in lost.vaults) ...vault.hosts];
+
+class CloudsToChange extends StatelessWidget {
+  const CloudsToChange(this.clouds, {super.key});
+
+  final List<LinkedCloud> clouds;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(t.teamChangeCloudKeys, style: const TextStyle(height: 1.45)),
+        const SizedBox(height: 12),
+        for (final (:vault, :link) in clouds)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  vault.entry<GroupEntry>(link.groupId)?.name ?? t.noGroup,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(link.provider.title, style: TextStyle(color: context.colors.muted, fontSize: 13)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 class HostsToChange extends StatelessWidget {
   const HostsToChange(this.lost, {super.key});
@@ -399,7 +452,8 @@ class HostsToChange extends StatelessWidget {
   }
 }
 
-({String title, Widget body})? afterLostAccess(AppLocalizations t, LostAccess lost) => _hostsOf(lost).isEmpty
+({String title, Widget body})? afterLostAccess(AppLocalizations t, LostAccess lost) =>
+    _hostsOf(lost).isEmpty && lost.clouds.isEmpty
     ? null
     : (
         title: t.teamAccessEnded,
@@ -407,9 +461,12 @@ class HostsToChange extends StatelessWidget {
           key: const ValueKey('accessEnded'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(t.teamChangeNow, style: const TextStyle(height: 1.45)),
-            const SizedBox(height: 12),
-            HostsToChange(lost),
+            if (_hostsOf(lost).isNotEmpty) ...[
+              Text(t.teamChangeNow, style: const TextStyle(height: 1.45)),
+              const SizedBox(height: 12),
+              HostsToChange(lost),
+            ],
+            if (lost.clouds.isNotEmpty) CloudsToChange(lost.clouds),
           ],
         ),
       );
@@ -417,7 +474,10 @@ class HostsToChange extends StatelessWidget {
 Future<void> changeRole(BuildContext context, Teams teams, SharedTeam team, String vault, String account) async {
   final t = AppLocalizations.of(context);
   final person = personName(t, teams, team, account);
-  final now = team.roleIn(vault, account), lost = accessOf(team, [account], inVault: vault);
+  final now = team.roleIn(vault, account);
+  final ended = accessOf(team, [account], inVault: vault);
+  final lowered = accessOf(team, [account], inVault: vault, stayingAsReaders: {account});
+  LostAccess lostWith(TeamRole? next) => next == null ? ended : lowered;
   final chosen = ValueNotifier(now), ready = ValueNotifier(false);
   await showTeamAction(
     context,
@@ -440,12 +500,15 @@ Future<void> changeRole(BuildContext context, Teams teams, SharedTeam team, Stri
             },
           ),
           const SizedBox(height: 14),
-          if (takesAccessAway(now, role)) LostAccessWarning(person: person, lost: lost) else const RoleExplanations(),
+          if (takesAccessAway(now, role))
+            LostAccessWarning(person: person, lost: lostWith(role))
+          else
+            const RoleExplanations(),
         ],
       ),
     ),
     run: ({required losses}) => teams.setRole(team.id, vault, account, chosen.value, losses: losses),
-    after: () => takesAccessAway(now, chosen.value) ? afterLostAccess(t, lost) : null,
+    after: () => takesAccessAway(now, chosen.value) ? afterLostAccess(t, lostWith(chosen.value)) : null,
   );
 }
 

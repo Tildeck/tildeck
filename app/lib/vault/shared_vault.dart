@@ -222,6 +222,8 @@ class SharedVault extends Vault {
     PortForwardEntry() ||
     DatabaseEntry() ||
     KnownHostEntry() ||
+    CloudLinkEntry() ||
+    CloudRefreshEntry() ||
     SharedVaultNameEntry() => true,
     _ => false,
   };

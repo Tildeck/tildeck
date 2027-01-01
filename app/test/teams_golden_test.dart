@@ -5,6 +5,7 @@ import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/teams/team_event.dart';
 import 'package:tildeck/teams/teams.dart';
 import 'package:tildeck/theme.dart';
+import 'package:tildeck/ui/cloud_link_page.dart';
 import 'package:tildeck/ui/copy_to_vault.dart';
 import 'package:tildeck/ui/hosts_page.dart';
 import 'package:tildeck/ui/move_to_vault.dart';
@@ -126,6 +127,43 @@ void main() {
         ),
       );
       await looksLike('attention');
+    });
+
+    testWidgets('a cloud account of a shared vault ${look.name}', (tester) async {
+      const group = GroupEntry(id: 'group', name: 'Cloud');
+      final link = CloudLinkEntry(
+        id: 'link',
+        provider: CloudProvider.hetzner,
+        groupId: group.id,
+        hostIdSeed: testSecret(),
+        credentials: {'token': testSecret()},
+      );
+      final world = await tester.teamWorld();
+      final dana = await tester.personIn(world, danaId, 'dana'), noam = await tester.personIn(world, noamId, 'noam');
+      await tester.runAsync(() async {
+        await dana.createTeam();
+        await dana.shared.putAll([group, link, _host('web', 'Web', group: group.name)]);
+        await dana.sync();
+        await dana.add(noam, TeamRole.reader);
+      });
+      await show(tester, CloudLinkPage(vault: dana.shared, provider: CloudProvider.hetzner, onVault: (_) {}));
+      await looksLike('cloud_link');
+      await show(
+        tester,
+        Scaffold(
+          body: HostsPage(vault: noam.vault, desktop: look.size == desktopWindow, onConnect: (_) {}),
+        ),
+      );
+      await looksLike('cloud_reader');
+      await show(tester, TeamPage(teams: dana.teams, teamId: dana.team.id));
+      await tester.ensureVisible(byKey('person-$noamId'));
+      await tester.pumpAndSettle();
+      await tester.tapKey('person-$noamId');
+      await tester.ensureVisible(byKey('removePerson'));
+      await tester.pumpAndSettle();
+      await tester.tapKey('removePerson');
+      await tester.openPart('cloudsToChange');
+      await looksLike('cloud_removal');
     });
 
     testWidgets('copying a host to a shared vault ${look.name}', (tester) async {

@@ -20,16 +20,27 @@ import 'group_dialogs.dart';
 import 'page_or_dialog.dart';
 import 'suggestions.dart';
 import 'undo.dart';
+import 'vault_screen.dart' show NoticeBox;
 
 Future<void> showCloudLink(
   BuildContext context,
   Vault vault, {
   required CloudProvider provider,
   CloudLinkEntry? link,
-}) => showPageOrDialog(
-  context,
-  ({required asDialog}) => CloudLinkPage(vault: vault, provider: provider, link: link, asDialog: asDialog),
-);
+}) async {
+  Vault? chosen;
+  await showPageOrDialog(
+    context,
+    ({required asDialog}) => CloudLinkPage(
+      vault: vault,
+      provider: provider,
+      link: link,
+      onVault: (other) => chosen = other,
+      asDialog: asDialog,
+    ),
+  );
+  if (chosen case final other? when context.mounted) return showCloudLink(context, other, provider: provider);
+}
 
 class _Credential {
   const _Credential(this.name, {this.secret = false, this.optional = false});
@@ -79,11 +90,19 @@ Microsoft.Network/publicIPAddresses/read
 Microsoft.Resources/subscriptions/read''';
 
 class CloudLinkPage extends StatefulWidget {
-  const CloudLinkPage({super.key, required this.vault, required this.provider, this.link, this.asDialog = false});
+  const CloudLinkPage({
+    super.key,
+    required this.vault,
+    required this.provider,
+    this.link,
+    this.onVault,
+    this.asDialog = false,
+  });
 
   final Vault vault;
   final CloudProvider provider;
   final CloudLinkEntry? link;
+  final ValueChanged<Vault>? onVault;
   final bool asDialog;
 
   @override
@@ -324,6 +343,17 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      const SizedBox(height: 8),
+                      vaultField(widget.onVault),
+                      if (vault is SharedVault && widget.link == null) ...[
+                        NoticeBox(
+                          key: const ValueKey('cloudSharedKey'),
+                          icon: Icons.warning_amber_rounded,
+                          color: c.danger,
+                          text: t.cloudSharedKey,
+                        ),
+                        _between,
+                      ],
                       _permission(t),
                       ..._account(t),
                       ..._machines(t),

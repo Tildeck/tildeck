@@ -37,6 +37,7 @@ class CloudGroupLine extends StatelessWidget {
   Widget _line(BuildContext context, CloudRefresher refresher) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
+    final mayChange = vault.takesChanges;
     final running = refresher.isRunning(link.id);
     final result = vault.lastCloudRefresh(link.id)?.result;
     final absent = absentHosts(vault, link);
@@ -44,7 +45,9 @@ class CloudGroupLine extends StatelessWidget {
     return Container(
       key: ValueKey('cloudLine-${link.id}'),
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4),
+      padding: mayChange
+          ? const EdgeInsetsDirectional.fromSTEB(12, 4, 4, 4)
+          : const EdgeInsetsDirectional.fromSTEB(12, 10, 4, 10),
       decoration: BoxDecoration(
         color: c.surface,
         borderRadius: BorderRadius.circular(10),
@@ -83,19 +86,20 @@ class CloudGroupLine extends StatelessWidget {
                   ),
                   onPressed: () => refresher.cancel(link.id),
                 )
-              else
+              else if (mayChange)
                 IconButton(
                   key: ValueKey('cloudRefresh-${link.id}'),
                   tooltip: t.refresh,
                   icon: const Icon(Icons.refresh_rounded, size: 19),
                   onPressed: () => refresher.refresh(link),
                 ),
-              IconButton(
-                key: ValueKey('cloudSettings-${link.id}'),
-                tooltip: t.cloudLinkSettings,
-                icon: const Icon(Icons.settings_outlined, size: 18),
-                onPressed: running ? null : () => showCloudLink(context, vault, provider: link.provider, link: link),
-              ),
+              if (mayChange)
+                IconButton(
+                  key: ValueKey('cloudSettings-${link.id}'),
+                  tooltip: t.cloudLinkSettings,
+                  icon: const Icon(Icons.settings_outlined, size: 18),
+                  onPressed: running ? null : () => showCloudLink(context, vault, provider: link.provider, link: link),
+                ),
             ],
           ),
           if (!running) ..._problems(t, c, result?.problems ?? const []),
@@ -104,22 +108,26 @@ class CloudGroupLine extends StatelessWidget {
               c,
               Icons.cloud_off_outlined,
               t.cloudAbsentHosts(absent.length),
-              action: TextButton(
-                key: ValueKey('cloudReview-${link.id}'),
-                onPressed: () => _review(context, absent),
-                child: Text(t.cloudReview),
-              ),
+              action: !mayChange
+                  ? null
+                  : TextButton(
+                      key: ValueKey('cloudReview-${link.id}'),
+                      onPressed: () => _review(context, absent),
+                      child: Text(t.cloudReview),
+                    ),
             ),
           if (!running && result != null && result.deletedByUser > 0)
             _notice(
               c,
               Icons.delete_outline_rounded,
               t.cloudDeletedHere(result.deletedByUser),
-              action: TextButton(
-                key: ValueKey('cloudBringBack-${link.id}'),
-                onPressed: () => refresher.refresh(link, bringBackDeleted: true),
-                child: Text(t.cloudBringBack),
-              ),
+              action: !mayChange
+                  ? null
+                  : TextButton(
+                      key: ValueKey('cloudBringBack-${link.id}'),
+                      onPressed: () => refresher.refresh(link, bringBackDeleted: true),
+                      child: Text(t.cloudBringBack),
+                    ),
             ),
           if (!running && result != null && result.withoutAddress > 0)
             _notice(c, Icons.info_outline_rounded, t.cloudWithoutAddress(result.withoutAddress)),
@@ -175,7 +183,7 @@ class CloudGroupLine extends StatelessWidget {
       context: context,
       builder: (_) => _ReviewDialog(provider: link.provider, absent: absent),
     );
-    if (decision == null || !context.mounted) return;
+    if (decision == null || !context.mounted || !vault.takesChanges) return;
     if (decision.remove) {
       await deleteHosts(context, vault, decision.hosts);
       return;

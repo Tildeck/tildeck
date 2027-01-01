@@ -341,8 +341,8 @@ class MovePlan {
 
   Future<MoveOutcome> carryOut() async {
     final personal = from.personal;
-    final shared = [from, target].whereType<SharedVault>().toList();
-    Future<bool> isFresh() async => await personal.refreshNow?.call(shared) ?? false;
+    Future<bool> isFresh() async =>
+        (await personal.refreshNow?.call() ?? const {}).containsAll({personal, from, target});
     Future<bool> copiesAreSentAndReadAgain() async => await isFresh() && await isFresh();
 
     final MovePlan latest;

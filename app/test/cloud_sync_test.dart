@@ -144,12 +144,11 @@ void main() {
     await a.vault.delete(only(a).id);
     await a.sync();
     clouds.droplets[0] = droplet(1, 'web-1', publicIp: '203.0.113.9');
-    final refresher = refresherOf(b)
-      ..pullFirst = () async {
-        await b.sync();
-        return b.engine.problem == null;
-      };
-    final result = await refresher.refresh(b.vault.cloudLinks.single);
+    b.vault.refreshNow = () async {
+      await b.sync();
+      return {b.vault};
+    };
+    final result = await refresherOf(b).refresh(b.vault.cloudLinks.single);
     await syncBoth();
     expect(result!.deletedByUser, 1);
     expect([...a.vault.hosts, ...b.vault.hosts], isEmpty);

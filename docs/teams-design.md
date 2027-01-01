@@ -39,7 +39,8 @@ The security model was written after this design, and changes it in these points
 
 **What a shared host can use**
 
-- Not shared: linked cloud accounts, relay agents, device keys, security keys, workspaces, history, terminal logs, and settings. A shared host cannot be reached through a relay agent.
+- A cloud account can be linked in a shared vault. Editors and managers link, change, refresh, and unlink it. A reader sees when it was last refreshed, and its problems.
+- Not shared: relay agents, device keys, security keys, workspaces, history, terminal logs, and settings. A shared host cannot be reached through a relay agent.
 - A personal host cannot use an entry of a shared vault, for example a shared jump host.
 - For a shared host without a password or key, each user types a password at every connection, or chooses a key of their own. The app remembers the chosen key for that host, and never the password.
 - An editor can set a shared host or a group so that every user signs in with their own details: an identity of their personal vault, or a username with a key or a password. The choice is kept in the user's personal vault, and "My sign-in details" in the host's menu changes it, also for readers. A remembered password goes only to the server with the host key that the user accepted for it (see [security-model.md](security-model.md)).

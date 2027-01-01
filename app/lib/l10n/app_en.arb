@@ -2980,6 +2980,8 @@
   "cloudOnlyTagged": "Only machines with the tag",
   "cloudOnlyTaggedHelp": "Leave empty for all of them. With several, separated by commas, a machine needs every one.",
   "cloudWithStopped": "Include stopped machines",
+  "cloudSharedKey": "Everyone with access to the vault gets the key, even with read-only access. Create a separate read-only key for it.",
+  "cloudLastRefresh": "Last refresh of a cloud account",
   "cloudRefreshOnStart": "Refresh when Tildeck opens, and every half hour",
   "cloudRefreshRules": "A refresh changes only what came from the cloud. What you edit in a host stays, and nothing is deleted without asking.",
   "cloudGroupSettingsNote": "The key, port, and jump host come from the group's settings.",
@@ -3851,7 +3853,7 @@
       }
     }
   },
-  "copyLeftOutCloud": "{name}: a cloud account cannot be in a shared vault. It will not update the copy of {hosts}.",
+  "copyLeftOutCloud": "{name}: the cloud account stays here and will not update the copy of {hosts}.",
   "@copyLeftOutCloud": {
     "placeholders": {
       "name": {
@@ -4298,6 +4300,15 @@
       }
     }
   },
+  "teamCloudsToChange": "{count, plural, =1{1 cloud account in these vaults} other{{count} cloud accounts in these vaults}}",
+  "@teamCloudsToChange": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teamChangeCloudKeys": "Replace the keys of these cloud accounts at the provider, and then in the settings of the link:",
   "teamChangeNow": "Now change the passwords and keys on these servers:",
   "teamAccessEnded": "The key was replaced",
   "teamLeaveOut": "{count, plural, =1{{vault}: the server's copy of 1 entry cannot be opened, or nobody with the right to edit signed it, so it will not be in the vault under its new key. What this device has of it stays here, and you can send it again.} other{{vault}: the server's copies of {count} entries cannot be opened, or nobody with the right to edit signed them, so they will not be in the vault under its new key. What this device has of them stays here, and you can send them again.}}",

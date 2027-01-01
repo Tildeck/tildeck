@@ -257,7 +257,7 @@ class PersonalVault extends Vault {
   Iterable<OwnKeyForSharedHostEntry> get ownKeysForSharedHosts => _of<OwnKeyForSharedHostEntry>();
 
   final beforeMovingHosts = <Future<void> Function()>{};
-  Future<bool> Function(Iterable<SharedVault> wanted)? refreshNow;
+  Future<Set<Vault>> Function()? refreshNow;
   void Function()? beforeForgettingKey;
   void Function()? onOtherAccount;
   Future<void> Function()? beforeNewVault;

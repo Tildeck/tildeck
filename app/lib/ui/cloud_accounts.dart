@@ -8,6 +8,7 @@ import 'cloud_link_page.dart';
 import 'form_section.dart';
 import 'item_card.dart';
 import 'page_or_dialog.dart';
+import 'vault_switcher.dart';
 
 Future<void> showCloudAccounts(BuildContext context, Vault vault) =>
     showPageOrDialog(context, ({required asDialog}) => _CloudAccountsPage(vault: vault, asDialog: asDialog));
@@ -18,15 +19,22 @@ class _CloudAccountsPage extends StatelessWidget {
   final Vault vault;
   final bool asDialog;
 
-  void _open(BuildContext context, CloudProvider provider, {CloudLinkEntry? link}) {
+  void _open(BuildContext context, Vault vault, CloudProvider provider, {CloudLinkEntry? link}) {
     final navigator = Navigator.of(context)..pop();
     showCloudLink(navigator.context, vault, provider: provider, link: link);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: vault.personal, builder: (context, _) => _page(context));
+
+  Widget _page(BuildContext context) {
     final t = AppLocalizations.of(context);
-    final links = vault.cloudLinks;
+    final changeable = [...vault.personal.allVaults.where((vault) => vault.takesChanges)];
+    final links = [
+      for (final place in changeable)
+        for (final link in place.cloudLinks) (place: place, link: link),
+    ];
     const arrow = Padding(padding: EdgeInsets.all(8), child: Icon(Icons.chevron_right_rounded, size: 20));
     return Scaffold(
       appBar: pageOrDialogBar(context, t.cloudTitle, asDialog: asDialog),
@@ -39,14 +47,14 @@ class _CloudAccountsPage extends StatelessWidget {
             FormSectionTitle(t.cloudLinkedAccounts, first: true),
             ItemGrid(
               children: [
-                for (final link in links)
+                for (final (:place, :link) in links)
                   ItemCard(
                     tapKey: ValueKey('cloudLink-${link.id}'),
                     icon: Icons.cloud_done_outlined,
-                    title: vault.entry<GroupEntry>(link.groupId)?.name ?? t.noGroup,
-                    subtitle: Text(link.provider.title),
+                    title: place.entry<GroupEntry>(link.groupId)?.name ?? t.noGroup,
+                    subtitle: withVaultBadge(place, Text(link.provider.title)),
                     trailing: arrow,
-                    onTap: () => _open(context, link.provider, link: link),
+                    onTap: () => _open(context, place, link.provider, link: link),
                   ),
               ],
             ),
@@ -67,7 +75,7 @@ class _CloudAccountsPage extends StatelessWidget {
                     CloudProvider.hetzner => 'Servers',
                   }),
                   trailing: arrow,
-                  onTap: () => _open(context, provider),
+                  onTap: changeable.contains(vault) ? () => _open(context, vault, provider) : null,
                 ),
             ],
           ),

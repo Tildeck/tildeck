@@ -333,7 +333,7 @@ void main() {
     expect(find.textContaining('2 machines have no address of the chosen kind'), findsOneWidget);
   });
 
-  testWidgets('a link refreshes when the app opens only when the user turned it on', (tester) async {
+  testWidgets('a link refreshes by itself only when the user turned it on', (tester) async {
     clouds.droplets.add(droplet(1, 'web', publicIp: '203.0.113.1'));
     final quiet = await open(tester, [group, linked()]);
     expect(quiet.hosts, isEmpty);
@@ -344,10 +344,9 @@ void main() {
     ]);
     CloudRefresher.use(CloudRefresher(eager, connect: clouds.connect, clock: () => clouds.now));
     await tester.pumpWidget(const SizedBox());
-    CloudRefresher.of(eager).start();
     await tester.showHosts(eager);
+    CloudRefresher.of(eager).refreshDue(isInOrder: () => true).ignore();
     await tester.wait();
-    CloudRefresher.of(eager).stop();
     expect(eager.hosts.single.name, 'web');
   });
 }

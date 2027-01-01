@@ -628,7 +628,7 @@ void main() {
     bool? synced;
     Future<void> sync() async {
       synced = null;
-      CloudRefresher.of(mine).pullFirst!().then((done) => synced = done).ignore();
+      mine.refreshNow!().then((vaults) => synced = vaults.contains(mine)).ignore();
       await waitFor(tester, () => synced != null, 'the sync');
     }
 
