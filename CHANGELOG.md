@@ -4,6 +4,11 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ## Unreleased
 
+### Added
+
+- Move hosts or a whole group to another vault, from the menu of a host, a selection, or a group. Passwords, keys, and everything else they use go along, and what nothing else uses leaves the old vault. Before the move, Tildeck shows what goes, what stays behind, and who else uses the same key. Nothing is deleted until the server has the copies.
+- The sign-in of a database on a shared host can be saved in the shared vault, for the whole team. Everyone in the team needs this version to see it.
+
 ## 0.3.0 (2027-01-01)
 
 ### Added

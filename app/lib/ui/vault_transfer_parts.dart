@@ -1,0 +1,138 @@
+import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
+import '../theme.dart';
+import '../vault/copy_between_vaults.dart';
+import '../vault/models.dart';
+import 'file_texts.dart';
+import 'form_section.dart';
+
+class NamedEntries extends StatelessWidget {
+  const NamedEntries(this.entries, {super.key});
+
+  final List<VaultEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = <IconData, List<String>>{};
+    for (final entry in entries) {
+      (names[entryIconOf(entry)] ??= []).add(entryNameOf(entry));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [for (final MapEntry(key: icon, value: names) in names.entries) NamedLine(icon, joinedNames(names))],
+    );
+  }
+}
+
+class NamedLine extends StatelessWidget {
+  const NamedLine(this.icon, this.names, {super.key});
+
+  final IconData icon;
+  final String names;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 20, color: context.colors.brand),
+        const SizedBox(width: 12),
+        Expanded(child: Text(names)),
+      ],
+    ),
+  );
+}
+
+class SecretTile extends StatelessWidget {
+  const SecretTile({
+    super.key,
+    required this.secret,
+    required this.entry,
+    required this.ticked,
+    required this.onChanged,
+    this.warning,
+  });
+
+  final EntrySecret secret;
+  final VaultEntry entry;
+  final bool ticked;
+  final ValueChanged<bool?>? onChanged;
+  final String? warning;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final help = switch (entry) {
+      KeyEntry() => t.copyPrivateKeyHelp,
+      ProxyEntry() => t.copyProxyPasswordHelp,
+      _ => null,
+    };
+    return CheckboxListTile(
+      key: ValueKey('copySecret-${secret.kind.name}-${secret.entryId}'),
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      secondary: Icon(entryIconOf(entry), size: 20, color: context.colors.muted),
+      title: Text(secretNameOf(t, secret, entry)),
+      subtitle: switch ((warning, help)) {
+        (final warning?, _) => Text(warning, style: TextStyle(color: context.colors.danger)),
+        (_, final help?) => Text(help),
+        _ => null,
+      },
+      value: ticked,
+      onChanged: onChanged,
+    );
+  }
+}
+
+List<Widget> linesUnder(String title, List<String> lines) => [
+  if (lines.isNotEmpty) FormSectionTitle(title),
+  for (final line in lines) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(line)),
+];
+
+String secretNameOf(AppLocalizations t, EntrySecret secret, VaultEntry entry) {
+  final name = joinedNames([entryNameOf(entry)]);
+  return switch (secret.kind) {
+    SecretKind.password => t.copyPasswordOf(name),
+    SecretKind.telnetPassword => t.copyTelnetPasswordOf(name),
+    SecretKind.privateKey when (entry as KeyEntry).passphrase != null => t.copyPrivateKeyWithPassphraseOf(name),
+    SecretKind.privateKey => t.copyPrivateKeyOf(name),
+  };
+}
+
+String leftOutReason(AppLocalizations t, VaultEntry entry, String hosts) {
+  final name = joinedNames([entryNameOf(entry)]);
+  return switch (entry) {
+    KeyEntry(deviceKey: _?) => t.copyLeftOutDeviceKey(name),
+    RelayEntry() => t.copyLeftOutRelay(name, hosts),
+    CloudLinkEntry() => t.copyLeftOutCloud(name, hosts),
+    _ => t.copyLeftOutSecurityKey(name),
+  };
+}
+
+String entryNameOf(VaultEntry entry) => switch (entry) {
+  HostEntry(:final name) ||
+  GroupEntry(:final name) ||
+  KeyEntry(:final name) ||
+  IdentityEntry(:final name) ||
+  ProxyEntry(:final name) ||
+  RelayEntry(:final name) ||
+  SnippetEntry(:final name) ||
+  PortForwardEntry(:final name) ||
+  DatabaseEntry(database: final name) => name,
+  CloudLinkEntry(:final provider) => provider.title,
+  UnknownEntry(data: {'name': final String name}) => name,
+  _ => entry.type,
+};
+
+IconData entryIconOf(VaultEntry entry) => switch (entry) {
+  HostEntry() => Icons.dns_outlined,
+  GroupEntry() => Icons.folder_outlined,
+  KeyEntry() => Icons.key_outlined,
+  IdentityEntry() => Icons.badge_outlined,
+  SnippetEntry() => Icons.code_rounded,
+  PortForwardEntry() => Icons.swap_horiz_rounded,
+  DatabaseEntry() => Icons.storage_rounded,
+  _ => Icons.alt_route_rounded,
+};

@@ -11,6 +11,7 @@ import 'file_texts.dart';
 import 'form_section.dart';
 import 'undo.dart';
 import 'vault_switcher.dart';
+import 'vault_transfer_parts.dart';
 
 List<Vault> vaultsToCopyTo(Vault from) => [
   if (from.takesChanges)
@@ -89,7 +90,7 @@ class _CopyDialogState extends State<_CopyDialog> {
                     except: widget.from,
                     onChanged: targets.length == 1 ? null : (vault) => setState(() => _target = vault),
                   ),
-                ..._named(t, plan.chosen),
+                NamedEntries(plan.chosen),
                 ..._comingAlong(t, plan),
                 ..._secrets(t, plan),
                 ..._leftOut(t, plan),
@@ -114,28 +115,7 @@ class _CopyDialogState extends State<_CopyDialog> {
   List<Widget> _comingAlong(AppLocalizations t, CopyPlan plan) {
     final entries = plan.comingAlong(_ticked);
     return [
-      if (entries.isNotEmpty) ...[FormSectionTitle(t.copyComesAlong), ..._named(t, entries)],
-    ];
-  }
-
-  List<Widget> _named(AppLocalizations t, List<VaultEntry> entries) {
-    final names = <IconData, List<String>>{};
-    for (final entry in entries) {
-      (names[_iconOf(entry)] ??= []).add(_nameOf(entry));
-    }
-    return [
-      for (final MapEntry(key: icon, value: names) in names.entries)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 20, color: context.colors.brand),
-              const SizedBox(width: 12),
-              Expanded(child: Text(joinedNames(names))),
-            ],
-          ),
-        ),
+      if (entries.isNotEmpty) ...[FormSectionTitle(t.copyComesAlong), NamedEntries(entries)],
     ];
   }
 
@@ -145,73 +125,18 @@ class _CopyDialogState extends State<_CopyDialog> {
     return [
       FormSectionTitle(t.copySecrets),
       Text(t.copySecretsHelp, style: TextStyle(color: context.colors.muted, height: 1.45)),
-      for (final secret in secrets) _secretTile(t, secret, plan.entryOf(secret)),
+      for (final secret in secrets)
+        SecretTile(
+          secret: secret,
+          entry: plan.entryOf(secret),
+          ticked: _ticked.contains(secret),
+          onChanged: (_) => setState(() => _ticked.remove(secret) || _ticked.add(secret)),
+        ),
     ];
   }
 
-  Widget _secretTile(AppLocalizations t, EntrySecret secret, VaultEntry entry) {
-    final name = joinedNames([_nameOf(entry)]);
-    final help = switch (entry) {
-      KeyEntry() => t.copyPrivateKeyHelp,
-      ProxyEntry() => t.copyProxyPasswordHelp,
-      _ => null,
-    };
-    return CheckboxListTile(
-      key: ValueKey('copySecret-${secret.kind.name}-${secret.entryId}'),
-      contentPadding: EdgeInsets.zero,
-      controlAffinity: ListTileControlAffinity.leading,
-      secondary: Icon(_iconOf(entry), size: 20, color: context.colors.muted),
-      title: Text(switch (secret.kind) {
-        SecretKind.password => t.copyPasswordOf(name),
-        SecretKind.telnetPassword => t.copyTelnetPasswordOf(name),
-        SecretKind.privateKey when (entry as KeyEntry).passphrase != null => t.copyPrivateKeyWithPassphraseOf(name),
-        SecretKind.privateKey => t.copyPrivateKeyOf(name),
-      }),
-      subtitle: help == null ? null : Text(help),
-      value: _ticked.contains(secret),
-      onChanged: (_) => setState(() => _ticked.remove(secret) || _ticked.add(secret)),
-    );
-  }
-
-  List<Widget> _leftOut(AppLocalizations t, CopyPlan plan) {
-    final lines = [
-      for (final (:entry, :usedBy) in plan.leftOut) _reasonOf(t, entry, joinedNames(usedBy.map(_nameOf))),
-      if (plan.withoutTheirRoute.isNotEmpty) t.copyLeftOutRoute(joinedNames(plan.withoutTheirRoute.map(_nameOf))),
-    ];
-    return [
-      if (lines.isNotEmpty) FormSectionTitle(t.copyLeftOut),
-      for (final line in lines) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(line)),
-    ];
-  }
+  List<Widget> _leftOut(AppLocalizations t, CopyPlan plan) => linesUnder(t.copyLeftOut, [
+    for (final (:entry, :usedBy) in plan.leftOut) leftOutReason(t, entry, joinedNames(usedBy.map(entryNameOf))),
+    if (plan.withoutTheirRoute.isNotEmpty) t.copyLeftOutRoute(joinedNames(plan.withoutTheirRoute.map(entryNameOf))),
+  ]);
 }
-
-String _reasonOf(AppLocalizations t, VaultEntry entry, String hosts) {
-  final name = joinedNames([_nameOf(entry)]);
-  return switch (entry) {
-    KeyEntry(deviceKey: _?) => t.copyLeftOutDeviceKey(name),
-    RelayEntry() => t.copyLeftOutRelay(name, hosts),
-    CloudLinkEntry() => t.copyLeftOutCloud(name, hosts),
-    _ => t.copyLeftOutSecurityKey(name),
-  };
-}
-
-String _nameOf(VaultEntry entry) => switch (entry) {
-  HostEntry(:final name) ||
-  KeyEntry(:final name) ||
-  IdentityEntry(:final name) ||
-  ProxyEntry(:final name) ||
-  RelayEntry(:final name) ||
-  SnippetEntry(:final name) ||
-  PortForwardEntry(:final name) => name,
-  CloudLinkEntry(:final provider) => provider.title,
-  _ => '',
-};
-
-IconData _iconOf(VaultEntry entry) => switch (entry) {
-  HostEntry() => Icons.dns_outlined,
-  KeyEntry() => Icons.key_outlined,
-  IdentityEntry() => Icons.badge_outlined,
-  SnippetEntry() => Icons.code_rounded,
-  PortForwardEntry() => Icons.swap_horiz_rounded,
-  _ => Icons.alt_route_rounded,
-};

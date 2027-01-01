@@ -1,0 +1,516 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:tildeck/database/database_kind.dart';
+import 'package:tildeck/teams/team_event.dart';
+import 'package:tildeck/teams/teams.dart';
+import 'package:tildeck/vault/copy_between_vaults.dart';
+import 'package:tildeck/vault/folder_place.dart';
+import 'package:tildeck/vault/host_settings.dart';
+import 'package:tildeck/vault/models.dart';
+import 'package:tildeck/vault/move_between_vaults.dart';
+import 'package:tildeck/vault/vault.dart';
+
+import 'teams_support.dart';
+import 'test_secrets.dart';
+
+HostEntry _host(
+  String id, {
+  String group = '',
+  String username = 'ops',
+  String? password,
+  String? keyId,
+  String? identityId,
+  String? jumpHostId,
+  String? proxyId,
+  bool? agentForwarding,
+}) => HostEntry(
+  id: id,
+  name: id,
+  group: group,
+  host: '$id.example.com',
+  username: username,
+  password: password,
+  auth: keyId == null ? HostAuth.password : HostAuth.key,
+  keyId: keyId,
+  identityId: identityId,
+  jumpHostId: jumpHostId,
+  proxyId: proxyId,
+  agentForwarding: agentForwarding,
+);
+
+KeyEntry _key(String id) => KeyEntry(id: id, name: id, privateKey: testSecret(), keyType: 'ssh-ed25519');
+
+DatabaseEntry _database(String id, String hostId, {String? password}) => DatabaseEntry(
+  id: id,
+  hostId: hostId,
+  kind: DatabaseKind.postgres,
+  port: 5432,
+  username: 'app',
+  password: password,
+  database: 'shop',
+);
+
+EntrySecret _password(VaultEntry entry) => (entryId: entry.id, kind: SecretKind.password);
+EntrySecret _privateKey(KeyEntry key) => (entryId: key.id, kind: SecretKind.privateKey);
+
+extension on Vault {
+  HostEntry hostNamed(String name) => hosts.singleWhere((host) => host.name == name);
+  Set<String> get groupNames => {for (final group in groups) group.name};
+}
+
+void main() {
+  late TeamWorld world;
+  late TeamDevice dana;
+
+  setUp(() async {
+    world = await TeamWorld.create();
+    dana = await world.person(danaId, 'dana');
+    await dana.createTeam();
+  });
+  tearDown(() => world.close());
+
+  Future<void> given({List<VaultEntry> personal = const [], List<VaultEntry> shared = const []}) async {
+    await dana.vault.putAll(personal);
+    await dana.shared.putAll(shared);
+    await dana.sync();
+  }
+
+  MovePlan toShared(List<HostEntry> hosts, {Set<EntrySecret> unticked = const {}}) =>
+      MovePlan.of(dana.vault, dana.shared, hosts, unticked: unticked);
+
+  MovePlan folderToShared(String path, {bool merges = false, Set<EntrySecret> unticked = const {}}) => MovePlan.of(
+    dana.vault,
+    dana.shared,
+    const [],
+    folder: merges ? FolderPlace.into(path, dana.shared) : FolderPlace.asNew(path, dana.shared),
+    unticked: unticked,
+  );
+
+  Future<void> moves(MovePlan plan) async => expect(await plan.carryOut(), MoveOutcome.moved);
+
+  group('a host', () {
+    test('goes to the shared vault with its password, its database, and its rule, and leaves nothing behind', () async {
+      final web = _host('web', password: testSecret());
+      const rule = PortForwardEntry(id: 'rule', name: 'panel', hostId: 'web', bindPort: 8080);
+      final database = _database('db', 'web', password: testSecret());
+      await given(personal: [web, rule, database]);
+      await moves(toShared([web]));
+
+      expect([dana.vault.hosts, dana.vault.forwards, dana.vault.databasesOn('web')], everyElement(isEmpty));
+      final copy = dana.shared.hostNamed('web');
+      expect(copy.password == web.password, isTrue);
+      expect(dana.shared.forwards.single.hostId, copy.id);
+      expect(dana.shared.databasesOn(copy.id).single.password == database.password, isTrue);
+
+      await dana.sync();
+      final second = await world.secondDeviceOf(dana);
+      expect(second.vault.hosts, isEmpty);
+      expect(second.shared.databasesOn(copy.id), hasLength(1));
+    });
+
+    test('comes back to the personal vault, and the team no longer has it', () async {
+      final key = _key('key'), web = _host('web', keyId: 'key');
+      await given(shared: [key, web]);
+      await moves(MovePlan.of(dana.shared, dana.vault, [web]));
+      expect([dana.shared.hosts, dana.shared.keys], everyElement(isEmpty));
+      expect(dana.vault.keys.single.privateKey == key.privateKey, isTrue);
+      expect(dana.vault.hostNamed('web').keyId, dana.vault.keys.single.id);
+    });
+
+    test('goes from one shared vault to another', () async {
+      final web = _host('web', password: testSecret());
+      await given(shared: [web]);
+      await dana.teams.createSharedVault(dana.team.id, 'Customers');
+      final [from, to] = [
+        for (final name in ['Production', 'Customers']) dana.vault.sharedVaults.singleWhere((one) => one.name == name),
+      ];
+      await dana.vault.put(WorkspaceEntry(id: 'morning', name: 'morning', hostIds: [from.refTo('web')]));
+      await moves(MovePlan.of(from, to, [web]));
+      expect(from.hosts, isEmpty);
+      expect(dana.vault.workspaces.single.hostIds, [to.refTo(to.hosts.single.id)]);
+    });
+
+    test('takes its history, logs, commands, and workspaces along', () async {
+      final web = _host('web'), other = _host('other');
+      final at = DateTime.utc(2026, 12, 1);
+      await given(
+        personal: [
+          web,
+          other,
+          ConnectionLogEntry(id: 'past', label: 'ops@web', startedAt: at, hostId: 'web'),
+          CommandHistoryEntry(id: 'commands', hostId: 'web', device: 'd', commands: [(command: 'uptime', at: 1)]),
+          const WorkspaceEntry(id: 'morning', name: 'morning', hostIds: ['other', 'web']),
+        ],
+      );
+      await moves(toShared([web]));
+      final ref = dana.shared.refTo(dana.shared.hosts.single.id);
+      expect(dana.vault.history.single.hostId, ref);
+      expect(dana.vault.commandHistories.single.hostId, ref);
+      expect(dana.vault.workspaces.single.hostIds, ['other', ref]);
+    });
+
+    test('goes without the password that is not ticked, and the plan says that it is lost', () async {
+      final web = _host('web', password: testSecret());
+      await given(personal: [web]);
+      final plan = toShared([web], unticked: {_password(web)});
+      expect(plan.lostSecrets, [_password(web)]);
+      await moves(plan);
+      expect(dana.shared.hosts.single.password, isNull);
+    });
+
+    test('says which password is lost also when another host brings the same one', () async {
+      final same = testSecret();
+      final web = _host('web', password: same), other = _host('other', password: same);
+      await given(personal: [web, other]);
+      expect(toShared([web, other], unticked: {_password(web)}).lostSecrets, [_password(web)]);
+    });
+
+    test('brings the settings of the folder it leaves', () async {
+      final folder = GroupEntry(id: 'folder', name: 'servers', username: 'root', password: testSecret(), port: 2222);
+      await given(
+        personal: [
+          folder,
+          _host('web', group: 'servers', username: ''),
+        ],
+      );
+      await moves(toShared(dana.vault.hosts));
+      final copy = dana.shared.hosts.single;
+      expect((copy.group, copy.username, copy.port), ('', 'root', 2222));
+      expect(copy.password == folder.password, isTrue);
+      expect(dana.vault.groups, hasLength(1));
+    });
+
+    test('says which hosts stay without the jump host that moves', () async {
+      final gate = _host('gate'), web = _host('web', jumpHostId: 'gate');
+      await given(personal: [gate, web]);
+      expect(toShared([gate]).staying.hosts, ['web']);
+      expect(toShared([gate, web]).staying.isEmpty, isTrue);
+    });
+
+    test('has its jump host copied when only the host was chosen', () async {
+      final gate = _host('gate'), web = _host('web', jumpHostId: 'gate');
+      await given(personal: [gate, web]);
+      final plan = toShared([web]);
+      expect(plan.copiedAndStaying.map((entry) => entry.id), ['gate']);
+      await moves(plan);
+      expect(dana.vault.hosts.single.id, 'gate');
+      expect(dana.shared.hostNamed('web').jumpHostId, dana.shared.hostNamed('gate').id);
+    });
+  });
+
+  group('a key, an identity, or a proxy', () {
+    test('that nothing else uses is deleted from the source, through the identity that held it', () async {
+      final key = _key('key');
+      final identity = IdentityEntry(id: 'identity', name: 'deploy', username: 'deploy', keyId: key.id);
+      await given(
+        personal: [
+          key,
+          identity,
+          _host('web', identityId: identity.id),
+        ],
+      );
+      await moves(toShared(dana.vault.hosts));
+      expect([dana.vault.keys, dana.vault.identities], everyElement(isEmpty));
+      expect(dana.shared.identities.single.keyId, dana.shared.keys.single.id);
+    });
+
+    test('that something else uses stays, and the plan names what uses it', () async {
+      final key = _key('key');
+      await given(
+        personal: [
+          key,
+          _host('web', keyId: 'key'),
+          _host('mail', keyId: 'key'),
+        ],
+      );
+      final plan = toShared([dana.vault.hostNamed('web')]);
+      expect(plan.namesLeftBehind(_privateKey(key)), ['mail']);
+      expect(plan.copiedAndStaying.map((entry) => entry.id), ['key']);
+      await moves(plan);
+      expect(dana.vault.keys.single.id, 'key');
+      expect(dana.shared.keys, hasLength(1));
+    });
+
+    test('whose private key is not ticked stays, and so does the identity that needs it', () async {
+      final key = _key('key');
+      final identity = IdentityEntry(id: 'identity', name: 'deploy', username: 'deploy', keyId: key.id);
+      await given(
+        personal: [
+          key,
+          identity,
+          _host('web', identityId: identity.id),
+        ],
+      );
+      await moves(toShared(dana.vault.hosts, unticked: {_privateKey(key)}));
+      expect((dana.vault.keys.length, dana.vault.identities.length), (1, 1));
+      expect(dana.shared.keys, isEmpty);
+    });
+
+    test('that the owner uses for a shared host stays', () async {
+      final key = _key('key');
+      await given(
+        personal: [
+          key,
+          _host('web', keyId: 'key'),
+        ],
+        shared: [_host('db')],
+      );
+      await dana.vault.rememberOwnKey(dana.shared, 'db', 'key');
+      final plan = toShared(dana.vault.hosts);
+      expect(plan.namesLeftBehind(_privateKey(key)), ['db']);
+      await moves(plan);
+      expect(dana.vault.keys, hasLength(1));
+    });
+
+    test('stays while another host offers all keys to its server', () async {
+      final key = _key('key');
+      await given(
+        personal: [
+          key,
+          _host('web', keyId: 'key'),
+          _host('build', agentForwarding: true),
+        ],
+      );
+      await moves(toShared([dana.vault.hostNamed('web')]));
+      expect(dana.vault.keys, hasLength(1));
+    });
+
+    test('that the target has already is used again', () async {
+      final key = _key('key');
+      final identity = IdentityEntry(id: 'identity', name: 'deploy', username: 'deploy', keyId: key.id);
+      await given(
+        personal: [
+          key,
+          identity,
+          _host('web', identityId: identity.id),
+          _host('mail', identityId: identity.id),
+        ],
+      );
+      await moves(toShared([dana.vault.hostNamed('web')]));
+      await moves(toShared([dana.vault.hostNamed('mail')]));
+      expect((dana.shared.keys.length, dana.shared.identities.length), (1, 1));
+      expect({for (final host in dana.shared.hosts) host.identityId}, {dana.shared.identities.single.id});
+      expect([dana.vault.keys, dana.vault.identities], everyElement(isEmpty));
+    });
+  });
+
+  group('a folder', () {
+    test('moves as it is, with its settings, its folders, and what it got from the folder above it', () async {
+      final outer = GroupEntry(id: 'outer', name: 'work', username: 'root', password: testSecret(), port: 2222);
+      const folder = GroupEntry(id: 'folder', name: 'work/servers', env: {'STAGE': 'live'});
+      const inner = GroupEntry(id: 'inner', name: 'work/servers/db', port: 2200);
+      await given(
+        personal: [
+          outer,
+          folder,
+          inner,
+          _host('web', group: 'work/servers', username: ''),
+          _host('pg', group: 'work/servers/db', username: ''),
+          _host('mail', group: 'work'),
+        ],
+      );
+      final before = {
+        for (final name in ['web', 'pg'])
+          name: (
+            SignIn.of(dana.vault, dana.vault.hostNamed(name)).username,
+            portOf(dana.vault, dana.vault.hostNamed(name)),
+          ),
+      };
+      await moves(folderToShared('work/servers'));
+      expect(dana.vault.groupNames, {'work'});
+      expect(dana.vault.hosts.single.name, 'mail');
+      expect(dana.shared.groupNames, {'servers', 'servers/db'});
+      final web = dana.shared.hostNamed('web'), pg = dana.shared.hostNamed('pg');
+      expect((web.group, pg.group, web.username, web.password), ('servers', 'servers/db', '', null));
+      for (final host in [web, pg]) {
+        final signIn = SignIn.of(dana.shared, host);
+        expect((signIn.username, portOf(dana.shared, host)), before[host.name]);
+        expect(signIn.password == outer.password, isTrue);
+      }
+      expect(GroupSettings.of(dana.shared, 'servers').env, {'STAGE': 'live'});
+    });
+
+    test('keeps the identity of the folder above it as one identity', () async {
+      final identity = IdentityEntry(id: 'identity', name: 'deploy', username: 'deploy', password: testSecret());
+      await given(
+        personal: [
+          identity,
+          const GroupEntry(id: 'outer', name: 'work', identityId: 'identity'),
+          _host('web', group: 'work/servers', username: ''),
+        ],
+      );
+      await moves(folderToShared('work/servers'));
+      expect(dana.shared.groups.single.identityId, dana.shared.identities.single.id);
+      expect(SignIn.of(dana.shared, dana.shared.hosts.single).username, 'deploy');
+      expect(dana.vault.identities, hasLength(1));
+    });
+
+    test('keeps a user name of its own over the identity of the folder above it', () async {
+      final identity = IdentityEntry(id: 'identity', name: 'deploy', username: 'deploy', password: testSecret());
+      await given(
+        personal: [
+          identity,
+          const GroupEntry(id: 'outer', name: 'work', identityId: 'identity'),
+          const GroupEntry(id: 'folder', name: 'work/servers', username: 'admin'),
+          _host('web', group: 'work/servers', username: ''),
+        ],
+      );
+      await moves(folderToShared('work/servers'));
+      final signIn = SignIn.of(dana.shared, dana.shared.hosts.single);
+      expect(signIn.username, 'admin');
+      expect(signIn.password == identity.password, isTrue);
+    });
+
+    test('gets a number when the name is taken and it stays a folder of its own', () async {
+      await given(
+        personal: [_host('web', group: 'servers')],
+        shared: [_host('mail', group: 'Servers')],
+      );
+      expect(FolderPlace.isTaken('servers', dana.shared), isTrue);
+      await moves(folderToShared('servers'));
+      expect({for (final host in dana.shared.hosts) host.name: host.group}, {'mail': 'Servers', 'web': 'servers (2)'});
+    });
+
+    test('merges into the folder there, and its settings go into each host', () async {
+      final folder = GroupEntry(id: 'folder', name: 'servers', username: 'root', password: testSecret());
+      const theirs = GroupEntry(id: 'theirs', name: 'Servers', username: 'deploy');
+      await given(
+        personal: [
+          folder,
+          _host('web', group: 'servers/live', username: ''),
+        ],
+        shared: [
+          theirs,
+          _host('mail', group: 'Servers/Live'),
+        ],
+      );
+      final plan = folderToShared('servers', merges: true);
+      expect(plan.lostSecrets, isEmpty);
+      await moves(plan);
+      final web = dana.shared.hostNamed('web');
+      expect((web.group, web.username), ('Servers/Live', 'root'));
+      expect(web.password == folder.password, isTrue);
+      expect(dana.shared.groups.single.username, 'deploy');
+      expect([dana.vault.hosts, dana.vault.groups], everyElement(isEmpty));
+    });
+
+    test('says which hosts would sign in with the password of the folder', () async {
+      final folder = GroupEntry(id: 'folder', name: 'servers', password: testSecret());
+      final web = _host('web', group: 'servers', password: testSecret()), mail = _host('mail', group: 'servers');
+      await given(personal: [folder, web, mail]);
+      expect(folderToShared('servers').hostsSigningInByFolder, isEmpty);
+      final plan = folderToShared('servers', unticked: {_password(web)});
+      expect(plan.hostsSigningInByFolder.map((host) => host.name), ['web']);
+      final without = folderToShared('servers', unticked: {_password(web), _password(folder)});
+      expect(without.hostsSigningInByFolder, isEmpty);
+    });
+
+    test('says when a host would sign in with the password of a folder above its own', () async {
+      final outer = GroupEntry(id: 'outer', name: 'servers', password: testSecret());
+      final inner = GroupEntry(id: 'inner', name: 'servers/live', password: testSecret());
+      await given(
+        personal: [
+          outer,
+          inner,
+          _host('web', group: 'servers/live'),
+        ],
+      );
+      final plan = folderToShared('servers', unticked: {_password(inner)});
+      expect(plan.hostsSigningInByFolder.map((host) => host.name), ['web']);
+    });
+
+    test('that holds a cloud account does not move, but its hosts do', () async {
+      const folder = GroupEntry(id: 'folder', name: 'cloud/hetzner');
+      final web = _host('web', group: 'cloud/hetzner');
+      final link = CloudLinkEntry(
+        id: 'link',
+        provider: CloudProvider.hetzner,
+        credentials: {'token': testSecret()},
+        groupId: 'folder',
+        hostIdSeed: 'link',
+      );
+      await given(personal: [folder, web, link]);
+      for (final path in ['cloud', 'cloud/hetzner']) {
+        expect(folderToShared(path).block?.reason, MoveObstacle.cloudAccount);
+      }
+      await moves(toShared([web]));
+      expect(dana.shared.hosts, hasLength(1));
+    });
+  });
+
+  group('nothing leaves the source', () {
+    late HostEntry web;
+
+    setUp(() async {
+      web = _host('web', password: testSecret());
+      await given(personal: [web]);
+    });
+
+    void staysInSource() => expect(dana.vault.hosts.single.password == web.password, isTrue);
+
+    test('without the server, and nothing is copied', () async {
+      dana.own.offline = true;
+      expect(await toShared([web]).carryOut(), MoveOutcome.notStarted);
+      staysInSource();
+      expect(dana.shared.hosts, isEmpty);
+    });
+
+    test('when the server is lost before the copies reach it', () async {
+      final plan = toShared([web]);
+      world.server.before = (call) {
+        if (call == 'POST vault records') throw http.ClientException('the connection was lost');
+      };
+      expect(await plan.carryOut(), MoveOutcome.unfinished);
+      staysInSource();
+      expect(dana.shared.hosts, hasLength(1));
+    });
+
+    test('when the host changed since the plan was shown', () async {
+      final plan = toShared([web]);
+      await dana.vault.put(web.copyWith(name: 'web-1'));
+      expect(await plan.carryOut(), MoveOutcome.changedMeanwhile);
+      staysInSource();
+      expect(dana.shared.hosts, isEmpty);
+      await moves(plan.onLatest());
+      expect(dana.shared.hosts.single.name, 'web-1');
+    });
+
+    test('when another device changed the host and this one learns it now', () async {
+      final second = await world.secondDeviceOf(dana);
+      final plan = toShared([web]);
+      await second.vault.put(web.copyWith(name: 'web-1'));
+      await second.sync();
+      expect(await plan.carryOut(), MoveOutcome.changedMeanwhile);
+      expect(dana.vault.hosts.single.name, 'web-1');
+    });
+
+    test('when the host changes while the copies are sent', () async {
+      final plan = toShared([web]);
+      world.server.before = (call) {
+        if (call == 'POST vault records') dana.vault.put(web.copyWith(name: 'web-1')).ignore();
+      };
+      expect(await plan.carryOut(), MoveOutcome.unfinished);
+      staysInSource();
+    });
+
+    test('when a newer version wrote something into the host', () async {
+      final newer = VaultEntry.fromJson('web', HostEntry.recordType, {...web.dataJson(), 'from_the_future': 1});
+      await dana.vault.put(newer);
+      final plan = toShared([dana.vault.hosts.single]);
+      expect((plan.block?.reason, plan.isPossible), (MoveObstacle.newerVersion, false));
+      expect(await plan.carryOut(), MoveOutcome.changedMeanwhile);
+      staysInSource();
+    });
+  });
+
+  test('nothing moves into or out of a shared vault that is only read', () async {
+    await given(shared: [_host('web')]);
+    final noam = await world.person(noamId, 'noam');
+    await dana.add(noam, TeamRole.reader);
+    final plan = MovePlan.of(noam.shared, noam.vault, noam.shared.hosts);
+    expect(plan.isPossible, isFalse);
+    await noam.vault.put(_host('own'));
+    expect(await MovePlan.of(noam.vault, noam.shared, noam.vault.hosts).carryOut(), MoveOutcome.notStarted);
+    expect(noam.vault.hosts, hasLength(1));
+  });
+}

@@ -73,15 +73,12 @@ class ServerDatabases extends ChangeNotifier {
   var _attempt = 0;
   var _disposed = false;
 
-  bool get maySave => _savedOn != null;
+  HostPlace? get place => vault?.placeOf(hostId);
 
-  String? get _savedOn => switch (vault) {
-    final vault? when vault.entry<HostEntry>(hostId) != null => hostId,
-    _ => null,
-  };
+  bool get maySave => place?.vault.takesChanges ?? false;
 
-  List<DatabaseEntry> get saved => switch (_savedOn) {
-    final host? => vault!.databasesOn(host),
+  List<DatabaseEntry> get saved => switch (place) {
+    (:final vault, :final host) => vault.databasesOn(host.id),
     null => const [],
   };
 
@@ -150,14 +147,14 @@ class ServerDatabases extends ChangeNotifier {
       return (place: place, signIn: _signInOf(entry), saved: entry, isEdit: true);
     },
     missingWithout: entry,
-    connects: !edit,
+    connects: !edit && !entry.asksForPassword,
   );
 
   static bool _isSameAccount(DatabaseEntry entry, DatabaseSignIn signIn) =>
       (entry.username, entry.database) == (signIn.username, signIn.database);
 
   static DatabaseSignIn _signInOf(DatabaseEntry entry) =>
-      (username: entry.username, password: entry.password, database: entry.database);
+      (username: entry.username, password: entry.password ?? '', database: entry.database);
 
   Future<void> _prepare(
     String id,
@@ -285,13 +282,13 @@ class ServerDatabases extends ChangeNotifier {
   }
 
   Future<void> _save(SignInDraft filled) async {
-    final host = _savedOn;
-    if (host == null) return;
+    if (!maySave) return;
+    final (:vault, :host) = this.place!;
     final (:place, :signIn, saved: shown, :isEdit) = filled;
     final container = place.container;
     DatabaseEntry entry(String id) => DatabaseEntry(
       id: id,
-      hostId: host,
+      hostId: host.id,
       kind: place.kind,
       container: container?.name ?? '',
       project: container?.project ?? '',
@@ -309,9 +306,9 @@ class ServerDatabases extends ChangeNotifier {
         _isSameAccount(other, signIn);
     final staysItself = shown != null && (isEdit || isSame(shown));
     final opened = staysItself ? shown : saved.where(isSame).firstOrNull;
-    if (opened != null && vault!.entry<DatabaseEntry>(opened.id) == null) return;
+    if (opened != null && vault.entry<DatabaseEntry>(opened.id) == null) return;
     if (opened != null && mapEquals(data, opened.dataJson())) return;
-    await vault!.putAllOrNone([onLatest(vault!, entry(opened?.id ?? vault!.newId()), opened: opened)]);
+    await vault.putAllOrNone([onLatest(vault, entry(opened?.id ?? vault.newId()), opened: opened)]);
   }
 
   void _changed() {

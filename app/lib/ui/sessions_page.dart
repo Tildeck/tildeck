@@ -401,8 +401,10 @@ class _SessionsPageState extends State<SessionsPage> {
 
   void _deleteDatabasesOfDeletedHosts() {
     if (!widget.vault.isUnlocked) return;
-    final left = widget.vault.databasesOfDeletedHosts;
-    if (left.isNotEmpty) widget.vault.putAll(const [], deleting: [for (final entry in left) entry.id]).ignore();
+    for (final vault in widget.vault.allVaults.where((vault) => vault.takesChanges)) {
+      final left = vault.databasesOfDeletedHosts;
+      if (left.isNotEmpty) vault.putAll(const [], deleting: [for (final entry in left) entry.id]).ignore();
+    }
   }
 
   void _stopDeletedForwards() {
@@ -1248,7 +1250,7 @@ class _SessionsPageState extends State<SessionsPage> {
     final databases = ServerDatabases(
       ServerLink(shared: () => _clientOf(session, opened), own: (opening) => own(opening, attended: true)),
       vault: widget.vault,
-      hostId: opened.sharedVault == null ? opened.hostId : null,
+      hostId: opened.hostId,
     );
     _add(
       DatabasesTab(

@@ -11,6 +11,7 @@ class CommandStore {
   CommandStore(this._vault) {
     _vault.addListener(_unlocked);
     _vault.beforeClosing.add(_saveBeforeClosing);
+    _vault.beforeMovingHosts.add(save);
   }
 
   final PersonalVault _vault;
@@ -124,6 +125,7 @@ class CommandStore {
     _timer?.cancel();
     _vault.removeListener(_unlocked);
     _vault.beforeClosing.remove(_saveBeforeClosing);
+    _vault.beforeMovingHosts.remove(save);
     save().ignore();
   }
 }

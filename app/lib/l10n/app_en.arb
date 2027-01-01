@@ -3874,6 +3874,117 @@
       }
     }
   },
+  "moveToVault": "Move to another vault",
+  "moveNameTaken": "This vault already has a group named {group}",
+  "@moveNameTaken": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "moveMergeGroup": "Merge into the group there",
+  "moveAsNewGroup": "New group: {group}",
+  "@moveAsNewGroup": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "moveComesAlong": "Moves too",
+  "moveCopiedToo": "Copied, and stays here too",
+  "moveSecretAlsoUsedBy": "Also used by {names}. The team could sign in there too.",
+  "@moveSecretAlsoUsedBy": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "moveLost": "Deleted, and not moved",
+  "moveSignsInByGroup": "{hosts}: the sign-in will use the password or key of the group.",
+  "@moveSignsInByGroup": {
+    "placeholders": {
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
+  "moveLeftOut": "Not moved",
+  "moveLeftOutCloud": "{name}: the cloud account stays here and will no longer update {hosts}.",
+  "@moveLeftOutCloud": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
+  "moveLeftOutRoute": "The jump host or proxy of {hosts} is no longer in this vault. After the move, the connection will be without it.",
+  "@moveLeftOutRoute": {
+    "placeholders": {
+      "hosts": {
+        "type": "String"
+      }
+    }
+  },
+  "moveStaying": "Stay here without what moves",
+  "moveLeavesTeam": "This will be deleted from {vault} for the whole team.",
+  "@moveLeavesTeam": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
+  "moveBlockedCloud": "This group is linked to {names}, so it cannot be moved. Its hosts can be moved on their own.",
+  "@moveBlockedCloud": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "moveBlockedNewer": "{names}: saved by a newer version of Tildeck. Update Tildeck on this device to move it.",
+  "@moveBlockedNewer": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "moveBlockedUnsettled": "{names}: this device and the server hold different versions. Choose which to keep, and then move.",
+  "@moveBlockedUnsettled": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "moveChangedMeanwhile": "Something changed in the meantime. Check the details and confirm again.",
+  "moveNotStarted": "Nothing was moved. Check the connection to the sync server and try again.",
+  "moveUnfinished": "The move did not finish. Nothing was deleted from {from}, but part of it may already be in {to}.",
+  "@moveUnfinished": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "to": {
+        "type": "String"
+      }
+    }
+  },
+  "moveDone": "Moved to {vault}",
+  "@moveDone": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
   "sharedKeySecurityKey": "This key works only with its security key, so a shared vault cannot hold it. Save it in your personal vault.",
   "sharedKeyPasswordWhenAsked": "This password belongs to a shared vault in which you cannot make changes. It can be entered only when the server asks for a password.",
   "sharedKeyTrustedByYou": "Trusted only by you, not by the whole vault",
@@ -4656,6 +4767,14 @@
   "databaseMissing": "Enter the name of the database",
   "databaseUserMissing": "Enter a username",
   "saveDatabase": "Save in the vault",
+  "saveDatabaseIn": "Save in {vault}",
+  "@saveDatabaseIn": {
+    "placeholders": {
+      "vault": {
+        "type": "String"
+      }
+    }
+  },
   "allDatabases": "All databases",
   "closeDatabaseTitle": "Close {name}?",
   "@closeDatabaseTitle": {

@@ -306,7 +306,7 @@ void main() {
     final plan = CopyPlan.of(from, [web, db]);
     expect(
       {
-        for (final (:entry, :usedBy) in plan.leftOut) entry.id: [for (final host in usedBy) host.name],
+        for (final (:entry, :usedBy) in plan.leftOut) entry.id: [for (final host in usedBy) host.id],
       },
       {
         'device': <String>[],

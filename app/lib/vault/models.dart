@@ -937,8 +937,10 @@ class DatabaseEntry extends VaultEntry {
   final String number;
   final int port;
   final String username;
-  final String password;
+  final String? password;
   final String database;
+
+  bool get asksForPassword => password == null;
 
   bool get isInContainer => container.isNotEmpty;
 
@@ -976,7 +978,7 @@ class DatabaseEntry extends VaultEntry {
     number: d['number'] as String? ?? '',
     port: d['port'] as int,
     username: d['username'] as String,
-    password: d['password'] as String? ?? '',
+    password: d['password'] as String?,
     database: d['database'] as String,
   );
 }

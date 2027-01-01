@@ -1,3 +1,5 @@
+import 'folder_place.dart';
+import 'groups.dart';
 import 'host_settings.dart';
 import 'models.dart';
 import 'take_back.dart';
@@ -7,19 +9,28 @@ enum SecretKind { password, telnetPassword, privateKey }
 
 typedef EntrySecret = ({String entryId, SecretKind kind});
 
-typedef LeftOut = ({VaultEntry entry, List<HostEntry> usedBy});
+typedef LeftOut = ({VaultEntry entry, List<VaultEntry> usedBy});
+
+typedef PlacedCopies = ({List<VaultEntry> entries, Map<String, String> ids, List<VaultEntry> reused});
 
 class CopyPlan {
-  CopyPlan.of(this.from, Iterable<VaultEntry> chosen) : _chosenIds = {for (final entry in chosen) entry.id} {
-    if (from.takesChanges) latestOf(from, chosen).forEach(_take);
+  CopyPlan.of(this.from, Iterable<VaultEntry> chosen, {this.folder}) {
+    final entries = [...?folder?.groupsOf(from), ...latestOf(from, chosen)];
+    _chosenIds = {for (final entry in entries) entry.id};
+    if (from.takesChanges) entries.forEach(_take);
   }
 
   final Vault from;
-  final Set<String> _chosenIds;
+  final FolderPlace? folder;
+  late final Set<String> _chosenIds;
   final _taken = <String, VaultEntry>{};
   final _leftOut = <String, LeftOut>{};
 
   final withoutTheirRoute = <HostEntry>[];
+
+  Iterable<VaultEntry> get taken => _taken.values;
+
+  HostEntry? placed(HostEntry host) => _taken[host.id] as HostEntry?;
 
   Iterable<LeftOut> get leftOut => _leftOut.values;
 
@@ -28,7 +39,7 @@ class CopyPlan {
       if (_chosenIds.contains(entry.id)) entry,
   ];
 
-  List<EntrySecret> get secrets => [for (final entry in _taken.values) ..._secretsOf(entry)];
+  List<EntrySecret> get secrets => [for (final entry in _taken.values) ...secretsOf(entry).keys];
 
   VaultEntry entryOf(EntrySecret secret) => _taken[secret.entryId]!;
 
@@ -39,22 +50,57 @@ class CopyPlan {
 
   bool copiesSomething(Set<EntrySecret> ticked) => _copied(ticked).isNotEmpty;
 
-  List<VaultEntry> copiesFor(Vault target, Set<EntrySecret> ticked) {
-    final copied = _copied(ticked).toList();
+  Set<String> copiedIds(Set<EntrySecret> ticked) => {for (final entry in _copied(ticked)) entry.id};
+
+  List<VaultEntry> copiesFor(Vault target, Set<EntrySecret> ticked) => copiesInto(target, ticked).entries;
+
+  PlacedCopies copiesInto(Vault target, Set<EntrySecret> ticked, {bool reusesSame = false}) {
+    bool isThere(VaultEntry entry) =>
+        folder != null && folder!.merges && entry is GroupEntry && groupNameTaken(target, entry.name);
+    final copied = [
+      for (final entry in _copied(ticked))
+        if (!isThere(entry)) entry,
+    ];
     final ids = {for (final entry in copied) entry.id: target.newId()};
+    VaultEntry copyOf(VaultEntry entry) => VaultEntry.fromJson(ids[entry.id]!, entry.type, {
+      ...entry.dataJson(),
+      ..._changesOf(entry, ids, (kind, value) => ticked.contains((entryId: entry.id, kind: kind)) ? value : null),
+    });
+    final reused = <String, VaultEntry>{};
+    if (reusesSame) {
+      for (final entry in [
+        ...copied.whereType<KeyEntry>(),
+        ...copied.whereType<ProxyEntry>(),
+        ...copied.whereType<IdentityEntry>(),
+      ]) {
+        final same = _sameIn(target, copyOf(entry));
+        if (same == null) continue;
+        ids[entry.id] = same.id;
+        reused[entry.id] = same;
+      }
+    }
     final folders = {
       for (final snippet in copied.whereType<SnippetEntry>())
         if (snippet.folder.isNotEmpty) snippet.folder,
     }.difference({for (final folder in target.snippetFolders) folder.name});
-    return [
-      for (final name in folders) SnippetFolderEntry(id: target.newId(), name: name),
-      for (final entry in copied)
-        VaultEntry.fromJson(ids[entry.id]!, entry.type, {
-          ...entry.dataJson(),
-          ..._changesOf(entry, ids, (kind, value) => ticked.contains((entryId: entry.id, kind: kind)) ? value : null),
-        }),
-    ];
+    return (
+      entries: [
+        for (final name in folders) SnippetFolderEntry(id: target.newId(), name: name),
+        for (final entry in copied)
+          if (!reused.containsKey(entry.id)) copyOf(entry),
+      ],
+      ids: ids,
+      reused: [...reused.values],
+    );
   }
+
+  static VaultEntry? _sameIn(Vault target, VaultEntry copy) =>
+      <VaultEntry>[...target.keys, ...target.proxies, ...target.identities]
+          .where(
+            (entry) =>
+                entry.type == copy.type && target.isSettled(entry) && sameData(entry.dataJson(), copy.dataJson()),
+          )
+          .firstOrNull;
 
   Iterable<VaultEntry> _copied(Set<EntrySecret> ticked) => _taken.values.where(
     (entry) => entry is! KeyEntry || ticked.contains((entryId: entry.id, kind: SecretKind.privateKey)),
@@ -65,13 +111,15 @@ class CopyPlan {
     if (!SharedVault.canHold(entry)) return _leaveOut(entry);
     if (entry is! HostEntry) {
       _taken[entry.id] = entry;
-      return _referencesOf(entry).forEach(_takeById);
+      referencesOf(entry).forEach(_takeById);
+      if (entry is GroupEntry) _leaveOutRelayOf(entry, entry.proxyId);
+      return;
     }
-    final host = _withoutGroup(from, entry);
+    final host = folder?.placed(entry, flattened: () => _withoutGroup(from, entry)) ?? _withoutGroup(from, entry);
     _taken[host.id] = host;
-    _referencesOf(host).forEach(_takeById);
+    referencesOf(host).forEach(_takeById);
     final proxy = from.entry<VaultEntry>(host.proxyId);
-    if (proxy is RelayEntry) _leaveOut(proxy, usedBy: host);
+    _leaveOutRelayOf(host, host.proxyId);
     if (from.entry<CloudLinkEntry>(entry.cloud?.linkId) case final link?) _leaveOut(link, usedBy: host);
     final routeIsBroken =
         host.jumpHostIds.any((id) => from.entry<HostEntry>(id) == null) ||
@@ -81,31 +129,42 @@ class CopyPlan {
 
   void _takeById(String? id) => _take(from.entry<VaultEntry>(id));
 
-  void _leaveOut(VaultEntry entry, {HostEntry? usedBy}) {
+  void _leaveOutRelayOf(VaultEntry entry, String? proxyId) {
+    if (from.entry<RelayEntry>(proxyId) case final relay?) _leaveOut(relay, usedBy: entry);
+  }
+
+  void _leaveOut(VaultEntry entry, {VaultEntry? usedBy}) {
     final known = _leftOut.putIfAbsent(entry.id, () => (entry: entry, usedBy: []));
     if (usedBy != null) known.usedBy.add(usedBy);
   }
 }
 
-List<String?> _referencesOf(VaultEntry entry) => switch (entry) {
+List<String?> referencesOf(VaultEntry entry) => switch (entry) {
   HostEntry() => [...entry.jumpHostIds, entry.proxyId, entry.identityId, entry.keyId, entry.startupSnippetId],
+  GroupEntry() => [...entry.jumpHostIds, entry.proxyId, entry.identityId, entry.keyId, entry.startupSnippetId],
   IdentityEntry(:final keyId) => [keyId],
-  PortForwardEntry(:final hostId) => [hostId],
+  PortForwardEntry(:final hostId) || DatabaseEntry(:final hostId) => [hostId],
   _ => const [],
 };
 
-List<EntrySecret> _secretsOf(VaultEntry entry) => [
+Map<EntrySecret, String> secretsOf(VaultEntry entry) => {
   for (final (kind, value) in switch (entry) {
     HostEntry(:final password, :final telnet) => [
       (SecretKind.password, password),
       (SecretKind.telnetPassword, telnet?.password),
     ],
-    IdentityEntry(:final password) || ProxyEntry(:final password) => [(SecretKind.password, password)],
+    GroupEntry(:final password, :final telnetPassword) => [
+      (SecretKind.password, password),
+      (SecretKind.telnetPassword, telnetPassword),
+    ],
+    IdentityEntry(:final password) ||
+    ProxyEntry(:final password) ||
+    DatabaseEntry(:final password) => [(SecretKind.password, password)],
     KeyEntry(:final privateKey) => [(SecretKind.privateKey, privateKey)],
     _ => const <(SecretKind, String?)>[],
   })
-    if (value != null && value.isNotEmpty) (entryId: entry.id, kind: kind),
-];
+    if (value != null && value.isNotEmpty) (entryId: entry.id, kind: kind): value,
+};
 
 Map<String, Object?> _changesOf(
   VaultEntry entry,
@@ -115,8 +174,11 @@ Map<String, Object?> _changesOf(
   switch (entry) {
     case HostEntry(:final password, :final telnet):
       final jumps = [for (final id in entry.jumpHostIds) ?ids[id]], keyId = ids[entry.keyId];
+      final isInGroup = entry.group.isNotEmpty;
       return {
         ..._through(jumps),
+        'no_jump_host': entry.noJumpHost || isInGroup && entry.jumpHostIds.isNotEmpty && jumps.isEmpty,
+        'no_proxy': entry.noProxy || isInGroup && entry.proxyId != null && ids[entry.proxyId] == null,
         'proxy_id': ids[entry.proxyId],
         'identity_id': ids[entry.identityId],
         'startup_snippet_id': ids[entry.startupSnippetId],
@@ -128,6 +190,18 @@ Map<String, Object?> _changesOf(
         'cloud': null,
         'created_at': DateTime.now().toUtc().toIso8601String(),
       };
+    case GroupEntry(:final password, :final telnetPassword):
+      return {
+        ..._through([for (final id in entry.jumpHostIds) ?ids[id]]),
+        'proxy_id': ids[entry.proxyId],
+        'identity_id': ids[entry.identityId],
+        'startup_snippet_id': ids[entry.startupSnippetId],
+        'key_id': ids[entry.keyId],
+        'password': ifTicked(SecretKind.password, password),
+        'telnet_password': ifTicked(SecretKind.telnetPassword, telnetPassword),
+      };
+    case DatabaseEntry(:final password, :final hostId):
+      return {'host_id': ids[hostId] ?? '', 'password': password == '' ? '' : ifTicked(SecretKind.password, password)};
     case IdentityEntry(:final password, :final keyId):
       return {'password': ifTicked(SecretKind.password, password), 'key_id': ids[keyId]};
     case ProxyEntry(:final password):

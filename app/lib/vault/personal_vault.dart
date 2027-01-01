@@ -214,6 +214,10 @@ class PersonalVault extends Vault {
     _ => placeOf(hostRef) == null,
   };
 
+  Iterable<OwnKeyForSharedHostEntry> get ownKeysForSharedHosts => _of<OwnKeyForSharedHostEntry>();
+
+  final beforeMovingHosts = <Future<void> Function()>{};
+  Future<bool> Function(Iterable<SharedVault> wanted)? refreshNow;
   void Function()? beforeForgettingKey;
   void Function()? onOtherAccount;
   Future<void> Function()? beforeNewVault;

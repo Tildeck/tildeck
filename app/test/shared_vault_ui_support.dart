@@ -1,9 +1,11 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/teams/team_event.dart';
 import 'package:tildeck/vault/models.dart';
 
 import 'hosts_support.dart';
 import 'teams_support.dart';
+import 'waits.dart';
 
 extension SharedVaultTester on WidgetTester {
   Future<T> outside<T>(Future<T> Function() work) async => (await runAsync(work)) as T;
@@ -12,6 +14,11 @@ extension SharedVaultTester on WidgetTester {
     final world = await outside(TeamWorld.create);
     addTearDown(() => runAsync(world.close));
     return world;
+  }
+
+  Future<void> closeWorldOf(TeamDevice device) async {
+    await pumpWidget(const SizedBox());
+    await untilDone(device.world.close, 'the devices to close');
   }
 
   Future<TeamDevice> personIn(TeamWorld world, String id, String name) async {

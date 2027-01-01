@@ -1,0 +1,79 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tildeck/database/database_kind.dart';
+import 'package:tildeck/database/server_databases.dart';
+import 'package:tildeck/teams/team_event.dart';
+import 'package:tildeck/vault/models.dart';
+
+import 'databases_support.dart';
+import 'hosts_support.dart' show HostsTester, sampleHost;
+import 'shared_vault_ui_support.dart';
+import 'test_secrets.dart';
+
+DatabaseEntry _database({String? password}) => DatabaseEntry(
+  id: 'shop',
+  hostId: 'web',
+  kind: DatabaseKind.postgres,
+  port: 5432,
+  username: 'app',
+  password: password,
+  database: 'shop',
+);
+
+void main() {
+  final web = sampleHost('web');
+
+  testWidgets('a database behind a shared host is saved only when asked, and then for the whole team', (tester) async {
+    final dana = await tester.withSharedVault([web]);
+    final shown = ShownDatabases(tester, vault: dana.vault, hostId: dana.refTo(web));
+    await shown.show();
+    await shown.tap('container-shop-db-1');
+    expect(tester.widget<CheckboxListTile>(key('saveDatabase')).value, isFalse);
+    expect(find.textContaining('Save in \u2068Production\u2069'), findsOneWidget);
+    await shown.tap('saveDatabase');
+    await tester.tapKey('connectDatabase');
+    expect(dana.shared.databasesOn('web').single.username, 'shop');
+    expect(dana.vault.databasesOn('web'), isEmpty);
+    await tester.closeWorldOf(dana);
+  });
+
+  testWidgets('a reader connects with a saved database, but does not change or delete it', (tester) async {
+    final noam = await tester.withSharedVault([web, _database(password: testSecret())], role: TeamRole.reader);
+    final shown = ShownDatabases(tester, vault: noam.vault, hostId: noam.refTo(web));
+    await shown.show();
+    expect(key('saved-shop'), findsOneWidget);
+    expect(key('savedActions-shop'), findsNothing);
+    await shown.tap('container-shop-db-1');
+    expect(key('saveDatabase'), findsNothing);
+    await shown.tap('databaseBack');
+    await shown.tap('saved-shop');
+    expect(shown.databases.open?.name, 'shop');
+  });
+
+  testWidgets('a saved database without its password asks for it', (tester) async {
+    final dana = await tester.withSharedVault([web, _database()]);
+    final shown = ShownDatabases(tester, vault: dana.vault, hostId: dana.refTo(web));
+    await shown.show();
+    await shown.tap('saved-shop');
+    expect(shown.databases.open, isNull);
+    expect(tester.widget<TextFormField>(key('databaseUser')).controller!.text, 'app');
+    expect(tester.widget<TextFormField>(key('databasePassword')).controller!.text, isEmpty);
+  });
+
+  testWidgets('a database whose password is blank connects at once', (tester) async {
+    final dana = await tester.withSharedVault([web, _database(password: '')]);
+    final shown = ShownDatabases(tester, vault: dana.vault, hostId: dana.refTo(web));
+    await shown.show();
+    await shown.tap('saved-shop');
+    expect(shown.databases.open?.name, 'shop');
+  });
+
+  testWidgets('deleting a shared host deletes its databases for the team', (tester) async {
+    final dana = await tester.withSharedVault([web, _database(password: testSecret())]);
+    final ServerDatabases databases = ShownDatabases(tester, vault: dana.vault, hostId: dana.refTo(web)).databases;
+    expect(databases.saved, hasLength(1));
+    await tester.runAsync(() => dana.shared.putAll(const [], deleting: ['web']));
+    expect(dana.shared.databasesOfDeletedHosts.single.id, 'shop');
+    expect(databases.maySave, isFalse);
+  });
+}
