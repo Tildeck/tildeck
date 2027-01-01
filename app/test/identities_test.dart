@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
+import 'package:tildeck/ssh/known_hosts.dart';
 import 'package:tildeck/ssh/ssh_connector.dart';
 import 'package:tildeck/theme.dart';
 import 'package:tildeck/ui/hosts_page.dart';
@@ -145,7 +146,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('signInConnect')));
       await tester.pumpAndSettle();
       await tester.runAsync(() {
-        chosen!.login.onSignedIn!();
+        chosen!.login.onSignedIn!(const KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:web'));
         return vault.flush();
       });
       final saved = vault.entry<HostEntry>('h')!;

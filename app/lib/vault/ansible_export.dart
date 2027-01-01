@@ -38,8 +38,8 @@ String hostsToAnsibleInventory(Vault vault) {
 }
 
 String _line(Vault vault, HostEntry host, String name) {
-  final address = withInheritedAddress(vault, host);
-  final jumps = [for (final hop in jumpChainOf(vault, host).reversed) _jump(withInheritedAddress(vault, hop))];
+  final address = withAddressInTheVault(vault, host);
+  final jumps = [for (final hop in jumpChainOf(vault, host).reversed) _jump(withAddressInTheVault(vault, hop))];
   return [
     name,
     'ansible_host=${_value(host.host)}',

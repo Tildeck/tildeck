@@ -1,3 +1,4 @@
+import 'host_settings.dart';
 import 'models.dart';
 import 'vault.dart';
 
@@ -16,6 +17,11 @@ class EntryUsers {
                 if (h.auth == HostAuth.key) h.keyId,
               ]))
             h.name,
+        if (vault is PersonalVault)
+          for (final shared in vault.sharedVaults)
+            for (final h in shared.hosts)
+              if (signsInAsTheUser(shared, h))
+                if (vault.ownSignInFor(shared, h.id) case final own? when used([own.identityId, own.keyId])) h.name,
       ],
       groups: [
         for (final g in vault.groups)

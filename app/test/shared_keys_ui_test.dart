@@ -23,6 +23,7 @@ import 'package:tildeck/ui/known_hosts_page.dart';
 import 'package:tildeck/ui/password_picker.dart';
 import 'package:tildeck/ui/security_key_dialog.dart';
 import 'package:tildeck/vault/device_keys.dart';
+import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/models.dart';
 import 'package:tildeck/vault/vault.dart';
 import 'package:tildeck/vault/vault_crypto.dart';
@@ -80,6 +81,9 @@ class _InstallSession implements SSHSession {
 }
 
 class _Server implements SSHClient {
+  @override
+  String get username => 'noam';
+
   @override
   String? get remoteVersion => null;
 
@@ -356,6 +360,29 @@ void main() {
         expect(noam.shared.hosts.single.keyId, 'key');
       });
     }
+
+    testWidgets('are checked alone on a host where every user signs in with their own details', (tester) async {
+      final web = sampleHost('web').copyWith(group: 'Office', ownSignIn: () => true);
+      final office = GroupEntry(id: 'g', name: 'Office', username: 'deploy', password: testSecret());
+      final dana = await tester.withSharedVault([await aKey(tester, 'key', 'Web key'), web, office]);
+      final checked = <SignIn>[];
+      await show(
+        tester,
+        KeysPage(
+          vault: dana.vault,
+          connect: (context, place) async => _Server(),
+          check: (context, place) async {
+            checked.add(SignIn.of(place.vault, place.host));
+            return true;
+          },
+        ),
+      );
+      await tester.tapKey('keyMenu-Web key');
+      await tester.tapKey('installKey');
+      await tester.tapKey('installKeyButton');
+      expect((checked.single.username, checked.single.keyId, checked.single.password), ('noam', 'key', null));
+      expect(byKey('useInstalledKey'), findsNothing);
+    });
   });
 
   group('identities', () {

@@ -1,5 +1,6 @@
 import '../ssh/ssh_connector.dart' show TerminalCharset, defaultTerminalType;
 import 'models.dart';
+import 'own_sign_in.dart';
 import 'vault.dart';
 
 class Inherited<T> {
@@ -41,6 +42,7 @@ class GroupSettings {
   Inherited<String>? terminalType;
   Inherited<TerminalCharset>? charset;
   Inherited<bool>? backspaceIsCtrlH;
+  Inherited<bool>? ownSignIn;
   final env = <String, String>{};
 
   void _apply(Vault vault, GroupEntry group) {
@@ -76,9 +78,15 @@ class GroupSettings {
     terminalType = given(group.terminalType) ?? terminalType;
     charset = given(group.charset) ?? charset;
     backspaceIsCtrlH = given(group.backspaceIsCtrlH) ?? backspaceIsCtrlH;
+    ownSignIn = given(group.ownSignIn) ?? ownSignIn;
     env.addAll(group.env);
   }
 }
+
+bool signsInAsTheUser(Vault vault, HostEntry host) =>
+    vault is SharedVault &&
+    host.isSsh &&
+    (host.ownSignIn ?? GroupSettings.of(vault, host.group).ownSignIn?.value ?? false);
 
 class SignIn {
   const SignIn({this.username = '', this.password, this.keyId});
@@ -90,6 +98,13 @@ class SignIn {
       return SignIn(
         username: host.username.trim().isEmpty ? group.telnetUsername?.value ?? '' : host.username,
         password: host.password ?? group.telnetPassword?.value,
+      );
+    }
+    if (signsInAsTheUser(vault, host)) {
+      return SignIn(
+        username: host.username.trim().isEmpty
+            ? GroupSettings.of(vault, host.group).username?.value ?? ''
+            : host.username,
       );
     }
     final identity = vault.entry<IdentityEntry>(host.identityId);
@@ -114,7 +129,7 @@ class SignIn {
 }
 
 IdentityEntry? identityUsedBy(Vault vault, HostEntry host) {
-  if (!host.isSsh) return null;
+  if (!host.isSsh || signsInAsTheUser(vault, host)) return null;
   final own = vault.entry<IdentityEntry>(host.identityId);
   if (own != null) return own;
   if (host.password != null || (host.auth == HostAuth.key && host.keyId != null)) return null;
@@ -131,8 +146,15 @@ int portOf(Vault vault, HostEntry host) {
   return (host.isTelnet ? group.telnetPort : group.port)?.value ?? host.port;
 }
 
-HostEntry withInheritedAddress(Vault vault, HostEntry host) =>
+HostEntry withAddressInTheVault(Vault vault, HostEntry host) =>
     host.isSerial ? host : host.copyWith(username: SignIn.of(vault, host).username, port: portOf(vault, host));
+
+HostEntry withInheritedAddress(Vault vault, HostEntry host) {
+  final inVault = withAddressInTheVault(vault, host);
+  return vault is SharedVault && signsInAsTheUser(vault, host)
+      ? inVault.copyWith(username: OwnSignIn.of(vault, host).username)
+      : inVault;
+}
 
 class SessionSettings {
   SessionSettings.of(Vault vault, HostEntry host) : this._(vault, host, GroupSettings.of(vault, host.group));

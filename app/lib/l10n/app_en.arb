@@ -3772,6 +3772,10 @@
   "personalVault": "Personal",
   "unnamedVault": "Shared vault",
   "vaultLabel": "Vault",
+  "ownSignIn": "Every user signs in with their own details",
+  "ownSignInHelp": "Each user's details are kept in their own personal vault. Turning this on here removes a password, key or identity that is set in this host.",
+  "groupOwnSignInHelp": "Each user's details are kept in their own personal vault. The password, key and identity of this group are then used only by hosts that turn this off.",
+  "mySignInDetails": "My sign-in details",
   "ownKeyForSharedHost": "{name} (your own key)",
   "@ownKeyForSharedHost": {
     "placeholders": {

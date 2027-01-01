@@ -87,6 +87,73 @@ void main() {
       expect(prompts.statuses, [HostKeyStatus.unknown], reason: 'a trusted key connects without asking');
     });
 
+    group('a password that belongs to one server', () {
+      const another = KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:another');
+
+      Future<(MemoryKnownHosts, KnownHost)> trusting() async {
+        final known = MemoryKnownHosts();
+        final client = await SshConnector(
+          knownHosts: known,
+        ).connect(target(pass: password), promptHostKey: PromptLog().call);
+        client.close();
+        return (known, (await known.keyOf(target()))!);
+      }
+
+      ConnectionTarget withOwn(OwnServerKey own, {String? pass, String? privateKey, void Function(KnownHost)? then}) =>
+          target().signingInWith(
+            LoginDetails(username: user, password: pass, privateKey: privateKey, ownServerKey: own, onSignedIn: then),
+          );
+
+      test('is not sent to another one, although that one is trusted', () async {
+        final (known, _) = await trusting();
+        final log = ConnectionLog(), prompts = PromptLog(false), own = OwnServerKey(another);
+        final problem = await problemOf(
+          SshConnector(knownHosts: known).connect(
+            withOwn(own, pass: password),
+            promptHostKey: prompts.call,
+            log: log,
+          ),
+        );
+        expect(problem, ConnectProblem.hostKeyRejected);
+        expect(prompts.statuses, [HostKeyStatus.changed]);
+        expect(log.entries.where((entry) => entry.step == LogStep.trySavedPassword), isEmpty);
+        expect(own.accepted, another);
+      });
+
+      test('is sent once the user accepts it, and the next connection does not ask', () async {
+        final (known, server) = await trusting();
+        final prompts = PromptLog(), own = OwnServerKey(another), signedIn = <KnownHost>[];
+        final mine = withOwn(own, pass: password, then: signedIn.add);
+        for (var i = 0; i < 2; i++) {
+          final client = await SshConnector(knownHosts: known).connect(mine, promptHostKey: prompts.call);
+          client.close();
+        }
+        expect(prompts.statuses, [HostKeyStatus.changed]);
+        expect([for (final key in signedIn) key.fingerprint], [server.fingerprint, server.fingerprint]);
+        expect(own.accepted?.fingerprint, server.fingerprint);
+      });
+
+      test('needs no question at an address that nobody trusted yet', () async {
+        final (_, server) = await trusting();
+        final prompts = PromptLog(false);
+        final client = await SshConnector(
+          knownHosts: MemoryKnownHosts(),
+        ).connect(withOwn(OwnServerKey(server), pass: password), promptHostKey: prompts.call);
+        client.close();
+        expect(prompts.statuses, isEmpty);
+      });
+
+      test('does not matter for a key, which only signs', () async {
+        final (known, _) = await trusting();
+        final prompts = PromptLog(false), own = OwnServerKey(another);
+        final client = await SshConnector(
+          knownHosts: known,
+        ).connect(withOwn(own, privateKey: key), promptHostKey: prompts.call);
+        client.close();
+        expect((prompts.statuses.isEmpty, own.accepted), (true, another));
+      });
+    });
+
     test('the key exchange is the post-quantum one, unless it is turned off', () async {
       Future<String> agreed({required bool postQuantum}) async {
         final log = ConnectionLog();

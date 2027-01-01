@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../vault/models.dart';
 import '../vault/shown_vaults.dart';
+import '../vault/usage.dart';
 import '../vault/vault.dart';
 import '../vault/when_unlocked.dart';
 import 'action_menu.dart';
@@ -156,7 +157,7 @@ class _IdentitiesPageState extends State<IdentitiesPage> with ItemSelection, Edi
   Widget _card(AppLocalizations t, IdentityPlace place) {
     final (:vault, entry: identity) = place;
     final id = _idOf(place), changeable = vault.takesChanges;
-    final hostCount = vault.hosts.where((host) => host.identityId == identity.id).length;
+    final hostCount = EntryUsers.of(vault, {identity.id}).hosts.length;
     return ItemCard(
       tapKey: ValueKey('identity-${identity.name}'),
       icon: Icons.badge_outlined,
