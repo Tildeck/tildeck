@@ -537,7 +537,13 @@ class _HostEditorPageState extends State<HostEditorPage> with DraftEditing<HostE
           help: t.ownSignInHelp,
           value: _ownSignIn,
           inherited: group.ownSignIn,
-          onChanged: (v) => change(() => _ownSignIn = asTheUser ? v : true),
+          onChanged: (v) => change(() {
+            _ownSignIn = v;
+            if (asTheUser) return;
+            _password.clear();
+            _keyId = null;
+            _identityId = null;
+          }),
         ),
         const SizedBox(height: 8),
       ],

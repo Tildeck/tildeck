@@ -7,6 +7,7 @@ import 'package:tildeck/ui/connect_host.dart';
 import 'package:tildeck/ui/host_actions.dart';
 import 'package:tildeck/ui/sign_in_form.dart';
 import 'package:tildeck/vault/copy_between_vaults.dart';
+import 'package:tildeck/vault/host_csv.dart';
 import 'package:tildeck/vault/host_settings.dart';
 import 'package:tildeck/vault/known_passwords.dart';
 import 'package:tildeck/vault/models.dart';
@@ -130,6 +131,9 @@ void main() {
       final again = await connecting(tester, noam, web.id);
       expect(byKey('signInConnect'), findsNothing);
       expect((again()!.username, again()!.privateKey == ownKey.privateKey), ('noam', true));
+      expect(sshLinkFor(noam.shared, web), 'ssh://noam@${web.host}');
+      expect(hostsToCsv(noam.shared), contains(web.username), reason: 'a file of the vault holds what the vault holds');
+      expect(noam.shared.entry<HostEntry>(web.id)!.username, web.username);
       expect(noam.shared.entry<OwnSignInForSharedHostEntry>('mine'), isNull);
 
       await tester.runAsync(
@@ -369,6 +373,12 @@ void main() {
     expect((saved().ownSignIn, saved().password), (true, null));
     await tester.tapKey('undoChanges');
     expect((saved().ownSignIn, saved().password), (null, web.password));
+    for (var i = 0; i < 2; i++) {
+      await tester.tapKey('ownSignIn');
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.saved();
+    }
+    expect((saved().ownSignIn, saved().password), (null, null), reason: 'turning it off does not bring it back');
   });
 
   testWidgets('turning it on again in a host that had turned it off also removes what it has saved', (tester) async {
@@ -382,7 +392,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.saved();
     final saved = dana.shared.entry<HostEntry>(web.id)!;
-    expect((saved.ownSignIn, saved.password), (true, null));
+    expect((signsInAsTheUser(dana.shared, saved), saved.password), (true, null));
   });
 
   testWidgets('deleting an own key or identity names the shared hosts that use it', (tester) async {

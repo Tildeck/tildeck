@@ -141,7 +141,7 @@ String _field(String value) => value.contains(RegExp(r'[",\n\r]')) ? '"${value.r
 String hostsToCsv(Vault vault) {
   final lines = [
     _columns.join(','),
-    for (final h in vault.hosts.map((host) => withInheritedAddress(vault, host)))
+    for (final h in vault.hosts.map((host) => withAddressInTheVault(vault, host)))
       [h.name, h.host, '${h.port}', h.username, h.group, h.tags.join(';'), h.protocol.name].map(_field).join(','),
   ];
   return '${lines.join('\r\n')}\r\n';

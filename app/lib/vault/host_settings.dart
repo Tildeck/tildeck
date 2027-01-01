@@ -1,5 +1,6 @@
 import '../ssh/ssh_connector.dart' show TerminalCharset, defaultTerminalType;
 import 'models.dart';
+import 'own_sign_in.dart';
 import 'vault.dart';
 
 class Inherited<T> {
@@ -145,8 +146,15 @@ int portOf(Vault vault, HostEntry host) {
   return (host.isTelnet ? group.telnetPort : group.port)?.value ?? host.port;
 }
 
-HostEntry withInheritedAddress(Vault vault, HostEntry host) =>
+HostEntry withAddressInTheVault(Vault vault, HostEntry host) =>
     host.isSerial ? host : host.copyWith(username: SignIn.of(vault, host).username, port: portOf(vault, host));
+
+HostEntry withInheritedAddress(Vault vault, HostEntry host) {
+  final inVault = withAddressInTheVault(vault, host);
+  return vault is SharedVault && signsInAsTheUser(vault, host)
+      ? inVault.copyWith(username: OwnSignIn.of(vault, host).username)
+      : inVault;
+}
 
 class SessionSettings {
   SessionSettings.of(Vault vault, HostEntry host) : this._(vault, host, GroupSettings.of(vault, host.group));

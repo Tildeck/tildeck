@@ -96,7 +96,7 @@ class _SignInFormState extends State<_SignInForm> {
   };
   late final _chosenBefore = switch (_hostWithOwnSignIn) {
     null => null,
-    (:final vault, :final host) => OwnSignIn.of(vault, host).choice,
+    (:final vault, :final host) => vault.personal.ownSignInFor(vault, host.id),
   };
   late final Vault _source = _hostWithOwnSignIn == null ? _vault : _vault.personal;
   late final _keys = <_Key>[
