@@ -158,7 +158,7 @@ class _MoveDialogState extends State<_MoveDialog> {
           joinedNames([vaultNameOf(t, widget.from)]),
           joinedNames([vaultNameOf(t, target)]),
         ),
-        MoveOutcome.cloudNotRead => t.moveCloudNotRead(joinedNames(_cloudsNotRead.map(entryNameOf))),
+        MoveOutcome.cloudNotRead => t.moveCloudNotRead(joinedNames(_cloudsNotRead.map(_nameOf))),
         _ => t.moveNotStarted,
       },
       key: ValueKey('moveNotice-${outcome.name}'),
@@ -293,8 +293,7 @@ class _MoveDialogState extends State<_MoveDialog> {
             ? t.moveLeftOutCloud(joinedNames([entryNameOf(entry)]), users)
             : leftOutReason(t, entry, users),
     for (final MapEntry(key: link, value: hosts) in plan.hostsStayingWithoutLink.entries)
-      if (hosts.isNotEmpty)
-        t.moveCloudLeavesHosts(joinedNames([entryNameOf(link)]), joinedNames(hosts.map(entryNameOf))),
+      if (hosts.isNotEmpty) t.moveCloudLeavesHosts(joinedNames([_nameOf(link)]), joinedNames(hosts.map(entryNameOf))),
     if (plan.copies.withoutTheirRoute.isNotEmpty)
       t.moveLeftOutRoute(joinedNames(plan.copies.withoutTheirRoute.map(entryNameOf))),
   ]);

@@ -539,7 +539,7 @@ abstract class Vault extends ChangeNotifier {
 
   _Staged _stagedAsDeleted(String id) {
     _requireTakesChanges();
-    return (key: _keyInUse, before: null, opened: null, record: _tombstone(id, 1).inPlaceOf(null), entry: null);
+    return (key: _keyInUse, before: null, opened: null, record: _tombstone(id, 1), entry: null);
   }
 
   void _show(_Staged staged) {

@@ -149,10 +149,12 @@ void main() {
 
     testWidgets('moves with the account, and warns that the team gets its key', (tester) async {
       final dana = await withCloud(tester);
-      expect(find.text('\u2068DigitalOcean\u2069'), findsOneWidget);
+      expect(find.text('\u2068DigitalOcean (cloud)\u2069'), findsOneWidget);
       expect(byKey('cloudSharedKey'), findsOneWidget);
       expect(
-        find.text('\u2068DigitalOcean\u2069: the cloud account moves, and will no longer update \u2068made-2\u2069.'),
+        find.text(
+          '\u2068DigitalOcean (cloud)\u2069: the cloud account moves, and will no longer update \u2068made-2\u2069.',
+        ),
         findsOneWidget,
       );
       await tester.tapKey('confirmMove');
@@ -164,16 +166,23 @@ void main() {
 
     testWidgets('moves out of a shared vault without that warning', (tester) async {
       await withCloud(tester, isShared: true);
-      expect(find.text('\u2068DigitalOcean\u2069'), findsOneWidget);
+      expect(find.text('\u2068DigitalOcean (cloud)\u2069'), findsOneWidget);
       expect(byKey('cloudSharedKey'), findsNothing);
       expect(mayConfirm(tester), isTrue);
+    });
+
+    testWidgets('closes the dialog when the vault that it leaves is gone', (tester) async {
+      final dana = await withCloud(tester, isShared: true);
+      dana.vault.showShared(const []);
+      await tester.pumpAndSettle();
+      expect(byKey('confirmMove'), findsNothing);
     });
 
     testWidgets('stays, with the name of the account, when the account cannot be read', (tester) async {
       final dana = await withCloud(tester, token: testSecret());
       await tester.tapKey('confirmMove');
       expect(byKey('moveNotice-cloudNotRead'), findsOneWidget);
-      expect(find.textContaining('because \u2068DigitalOcean\u2069 could not be read'), findsOneWidget);
+      expect(find.textContaining('because \u2068DigitalOcean (cloud)\u2069 could not be read'), findsOneWidget);
       expect(mayConfirm(tester), isTrue);
       expect(dana.vault.cloudLinks, hasLength(1));
       expect([dana.shared.cloudLinks, dana.shared.hosts], everyElement(isEmpty));

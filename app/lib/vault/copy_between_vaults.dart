@@ -91,7 +91,7 @@ class CopyPlan {
       from,
       target,
       links,
-      movedHostIds: {for (final entry in copied.whereType<HostEntry>()) entry.id},
+      movedHostIds: {for (final host in chosen.whereType<HostEntry>()) host.id},
       listed: listed,
     );
     final ids = {for (final entry in copied) entry.id: clouds.hostIds[entry.id] ?? target.newId()};

@@ -24,9 +24,14 @@ class CloudsAlong {
 
   void _place(CloudLinkEntry link, Set<String> listed) {
     final place = _places[link.id] = (linkId: target.newId(), seed: target.newId());
-    final hosts = hostsByMachine(from, link);
+    final hosts = {
+      for (final MapEntry(key: machine, value: host) in hostsByMachine(from, link).entries)
+        if (host.cloud!.linkId == link.id || listed.contains(machine)) machine: host,
+    };
     for (final host in {...hosts.values, ...hostsOfLink(from, link)}) {
-      origins[host.id] = host.cloud!.movedTo(linkId: place.linkId, idSeed: place.seed);
+      if (_movedHostIds.contains(host.id)) {
+        origins[host.id] = host.cloud!.movedTo(linkId: place.linkId, idSeed: place.seed);
+      }
     }
     for (final machine in {...listed, ...hosts.keys}) {
       final idsBefore = [for (final seed in link.seeds) hostIdFor(seed, machine)];

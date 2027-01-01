@@ -168,6 +168,36 @@ void main() {
     expect({for (final host in shared.hosts) host.cloud!.linkId}, {shared.link.id});
   });
 
+  test('a host that an earlier link of another account left behind stays without a link', () async {
+    await personal.putAll(
+      [link(id: 'later', formerSeeds: link().seeds)],
+      deleting: ['link'],
+    );
+    await dana.sync();
+    clouds.droplets.removeWhere((machine) => machine['name'] == 'db');
+    await moves(personal, shared);
+    await shared.refreshes();
+    expect(shared.hostNames, ['db', 'mail', 'web']);
+    expect(shared.hostNamed('db').cloud, isNull);
+  });
+
+  test('a jump host in another group is copied without the account', () async {
+    final web = personal.hostNamed('web'), db = personal.hostNamed('db');
+    await personal.putAll([
+      web.copyWith(jumpHostIds: [db.id]),
+      db.copyWith(group: 'Mine'),
+    ]);
+    await dana.sync();
+    await moves(personal, shared);
+    expect(personal.hostNames, ['db']);
+    final jump = shared.hostNamed('db');
+    expect(jump.cloud, isNull);
+    clouds.droplets[1] = droplet(2, 'db', publicIp: '203.0.113.9');
+    expect((await shared.refreshes())!.deletedByUser, 1);
+    expect(shared.entry<HostEntry>(jump.id)!.host, '203.0.113.2');
+    expect(shared.hostNames, ['db', 'mail', 'web']);
+  });
+
   test('a group above the linked one takes it along', () async {
     await personal.putAll([folder.renamed('Office/Cloud')]);
     await personal.refreshes();
