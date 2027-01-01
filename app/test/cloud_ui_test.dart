@@ -237,6 +237,15 @@ void main() {
     await tester.tapAndWait('cloudSave');
     expect(vault.cloudLinks, hasLength(2));
     expect(vault.entry<GroupEntry>('other')!.username, 'shop');
+    await openProvider(tester, 'digitalOcean');
+    await tester.type('cloud-token', clouds.token);
+    await tester.choose('cloudUsername', 'One for the whole group');
+    await tester.type('cloudGroupUsername', 'deploy');
+    await tester.type('cloudGroup', 'Shop');
+    await tester.type('cloudGroupUsername', '');
+    await tester.tapAndWait('cloudSave');
+    expect(vault.cloudLinks, hasLength(3));
+    expect(vault.entry<GroupEntry>('other')!.username, isNull);
   });
 
   testWidgets('leaving a form with something typed asks first', (tester) async {

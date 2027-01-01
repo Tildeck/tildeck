@@ -199,7 +199,8 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
   bool get _usernameWasTyped => _groupUsername.text.trim() != _usernameOfGroup;
 
   void _groupChanged() {
-    if (!_usernameWasTyped) _showUsernameOfGroup();
+    if (!_usernameWasTyped) return _showUsernameOfGroup();
+    _usernameOfGroup = _chosenGroup?.username ?? '';
   }
 
   @override

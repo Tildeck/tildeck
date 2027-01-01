@@ -376,16 +376,6 @@ class LostAccessWarning extends StatelessWidget {
   }
 }
 
-LostAccess _together(LostAccess a, LostAccess b) => (
-  vaults: [
-    ...{...a.vaults, ...b.vaults},
-  ],
-  couldEdit: a.couldEdit || b.couldEdit,
-  keyNoLongerHeldIn: [
-    ...{...a.keyNoLongerHeldIn, ...b.keyNoLongerHeldIn},
-  ],
-);
-
 List<HostEntry> _hostsOf(LostAccess lost) => [for (final vault in lost.vaults) ...vault.hosts];
 
 List<({SharedVault vault, CloudLinkEntry link})> _cloudsOf(LostAccess lost) => [
@@ -529,19 +519,19 @@ Future<void> changeRole(BuildContext context, Teams teams, SharedTeam team, Stri
 
 Future<bool> removePerson(BuildContext context, Teams teams, SharedTeam team, String account) {
   final t = AppLocalizations.of(context);
-  final person = personName(t, teams, team, account);
-  var lost = accessOf(team, [account]);
+  final person = personName(t, teams, team, account), lost = accessOf(team, [account]);
+  final ended = {for (final vault in lost.vaults) vault.vaultId};
   return showTeamAction(
     context,
     title: t.teamRemoveTitle(person),
     confirm: t.teamRemove,
     danger: true,
     body: (_) => lost.vaults.isEmpty ? Text(t.teamRemoveNoVaults) : LostAccessWarning(person: person, lost: lost),
-    run: ({required losses}) {
-      lost = _together(lost, accessOf(team, [account]));
-      return teams.removeMember(team.id, account, losses: losses);
+    run: ({required losses}) => teams.removeMember(team.id, account, losses: losses, beforeNewKeyOf: ended.add),
+    after: () {
+      final vaults = [for (final id in ended) ?team.vaults[id]];
+      return afterLostAccess(t, (vaults: vaults, couldEdit: lost.couldEdit, keyNoLongerHeldIn: vaults));
     },
-    after: () => afterLostAccess(t, lost),
   );
 }
 

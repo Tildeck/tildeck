@@ -384,10 +384,12 @@ extension TeamActions on Teams {
     }
   }
 
-  Future<void> removeMember(String teamId, String account, {AcceptedLosses losses = const {}}) => _act((
-    server,
-    signIn,
-  ) async {
+  Future<void> removeMember(
+    String teamId,
+    String account, {
+    AcceptedLosses losses = const {},
+    void Function(String vaultId)? beforeNewKeyOf,
+  }) => _act((server, signIn) async {
     if (_running(teamId).rolesToGive.remove(account) != null) await _save();
     await _commit(server, signIn, teamId, (team) => team.team.owners.contains(account) ? RemoveOwner(account) : null);
     List<String> vaultsOf() => [
@@ -399,6 +401,7 @@ extension TeamActions on Teams {
       if (_running(teamId).toRemove.add(account)) await _save();
     }
     for (final vaultId in vaultsOf()) {
+      beforeNewKeyOf?.call(vaultId);
       await _replaceKey(server, signIn, teamId, vaultId, {account: null}, losses);
       await _exchangeWith(server, signIn);
     }

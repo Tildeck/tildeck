@@ -12,6 +12,10 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 - The sign-in of a database on a shared host can be saved in the shared vault, for the whole team. Everyone in the team needs this version to see it.
 - A host or a group in a shared vault can be set so that every user signs in with their own details. Each user chooses an identity from their personal vault, or a username with a key or a password, and the choice syncs to their own devices only. A saved password is sent only to the server it was first used with: if the server's key changes, the app asks first. "My sign-in details" in the host's menu changes the choice. Version 0.3.0 and earlier ignore the setting, and they put the details that a user saved this way into the encrypted backups they make, so update the app on every device that uses the vault.
 
+### Fixed
+
+- Linking a cloud account to a group, or changing the settings of a link, keeps the username of the group unless you type another one.
+
 ## 0.3.0 (2027-01-01)
 
 ### Added
