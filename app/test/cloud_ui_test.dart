@@ -207,6 +207,38 @@ void main() {
     expect(find.text('deploy@${vault.hosts.single.host}'), findsOneWidget);
   });
 
+  testWidgets('the username of a group is changed only by typing one', (tester) async {
+    final link = CloudLinkEntry(
+      id: 'link',
+      provider: CloudProvider.digitalOcean,
+      groupId: 'group',
+      hostIdSeed: 'seed',
+      credentials: {'token': clouds.token},
+      userFromGroup: true,
+    );
+    final vault = await open(tester, [group, link, const GroupEntry(id: 'other', name: 'Shop', username: 'shop')]);
+    await tester.tapAndWait('cloudSettings-link');
+    await tester.runAsync(() => vault.put(group.withUsername('ops')));
+    await tester.pumpAndSettle();
+    await tester.type('cloud-token', clouds.token);
+    await tester.tapAndWait('cloudSave');
+    expect(vault.entry<GroupEntry>('group')!.username, 'ops');
+    await openProvider(tester, 'digitalOcean');
+    await tester.type('cloud-token', clouds.token);
+    await tester.type('cloudGroup', 'Shop');
+    await tester.choose('cloudUsername', 'One for the whole group');
+    expect(
+      tester
+          .widget<TextField>(find.descendant(of: byKey('cloudGroupUsername'), matching: find.byType(TextField)))
+          .controller!
+          .text,
+      'shop',
+    );
+    await tester.tapAndWait('cloudSave');
+    expect(vault.cloudLinks, hasLength(2));
+    expect(vault.entry<GroupEntry>('other')!.username, 'shop');
+  });
+
   testWidgets('leaving a form with something typed asks first', (tester) async {
     final vault = await open(tester, const []);
     await openProvider(tester, 'digitalOcean');

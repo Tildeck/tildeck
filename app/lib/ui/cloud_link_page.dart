@@ -28,7 +28,7 @@ Future<void> showCloudLink(
   required CloudProvider provider,
   CloudLinkEntry? link,
 }) async {
-  if (!vault.takesChanges) return;
+  if (!CloudRefresher.of(vault).isOpen) return;
   Vault? chosen;
   await showPageOrDialog(
     context,
@@ -118,6 +118,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
   final _onlyTagged = TextEditingController();
   final _subgroupTag = TextEditingController();
   final _groupUsername = TextEditingController();
+  var _usernameOfGroup = '';
   late final _refresher = CloudRefresher.of(vault);
   late final _newGroupId = vault.newId();
   late final _hostIdSeed = widget.link?.hostIdSeed ?? vault.newId();
@@ -175,6 +176,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     for (final text in _texts) {
       text.addListener(draftChanged);
     }
+    _group.addListener(_groupChanged);
     _refresher.addListener(_refresherChanged);
   }
 
@@ -192,13 +194,21 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     if (mounted) setState(() {});
   }
 
+  void _showUsernameOfGroup() => _groupUsername.text = _usernameOfGroup = _chosenGroup?.username ?? '';
+
+  bool get _usernameWasTyped => _groupUsername.text.trim() != _usernameOfGroup;
+
+  void _groupChanged() {
+    if (!_usernameWasTyped) _showUsernameOfGroup();
+  }
+
   @override
   void fillFrom(CloudLinkEntry? entry) {
     for (final MapEntry(key: credential, value: text) in _credentials.entries) {
       text.text = credential.secret ? '' : entry?.credentials[credential.name] ?? '';
     }
     _group.text = entry == null ? widget.provider.title : _linkedGroup?.name ?? widget.provider.title;
-    _groupUsername.text = _chosenGroup?.username ?? '';
+    _showUsernameOfGroup();
     if (entry == null) return;
     _onlyTagged.text = entry.onlyTagged;
     _subgroupTag.text = entry.subgroupTag;
@@ -276,7 +286,7 @@ class _CloudLinkPageState extends State<CloudLinkPage> with DraftEditing<CloudLi
     final group = _chosenGroup ?? GroupEntry(id: _newGroupId, name: canonicalGroup(_group.text));
     final username = _groupUsername.text.trim();
     final isNew = _chosenGroup == null;
-    if (!_userFromGroup || (group.username ?? '') == username) return isNew ? group : null;
+    if (!_userFromGroup || !_usernameWasTyped || (group.username ?? '') == username) return isNew ? group : null;
     return group.withUsername(username.isEmpty ? null : username);
   }
 

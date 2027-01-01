@@ -18,7 +18,6 @@ class CloudRefresher extends ChangeNotifier {
   CloudRefresher(this.vault, {CloudClient Function()? connect, DateTime Function()? clock})
     : _connect = connect ?? (() => CloudClient(http.Client())),
       _now = clock ?? time.clock.now {
-    _wasOpen = _isOpen;
     vault.addListener(_onVault);
   }
 
@@ -34,7 +33,6 @@ class CloudRefresher extends ChangeNotifier {
   final DateTime Function() _now;
   final _running = <String, CloudClient>{};
   final _triedByItself = <String, DateTime>{};
-  late bool _wasOpen;
 
   static const _fresh = Duration(minutes: 30);
   static const _longestPull = Duration(seconds: 10);
@@ -43,19 +41,17 @@ class CloudRefresher extends ChangeNotifier {
 
   void cancel(String linkId) => _running[linkId]?.cancel();
 
-  bool get _isOpen => vault.status == VaultStatus.unlocked && vault.takesChanges;
+  bool get isOpen => vault.status == VaultStatus.unlocked && vault.takesChanges;
 
   void _onVault() {
-    final wasOpen = _wasOpen;
-    _wasOpen = _isOpen;
-    if (!wasOpen || _isOpen) return;
+    if (isOpen) return;
     _triedByItself.clear();
     for (final client in _running.values.toList()) {
       client.cancel();
     }
   }
 
-  bool get hasDue => _isOpen && vault.cloudLinks.any(_isDue);
+  bool get hasDue => isOpen && vault.cloudLinks.any(_isDue);
 
   bool _isDue(CloudLinkEntry link) {
     bool isRecent(DateTime? at) => at != null && _now().difference(at).abs() < _fresh;
@@ -67,7 +63,7 @@ class CloudRefresher extends ChangeNotifier {
   }
 
   Future<void> refreshDue({required bool Function() isInOrder}) async {
-    if (!_isOpen || !isInOrder()) return;
+    if (!isOpen || !isInOrder()) return;
     final due = [...vault.cloudLinks.where(_isDue)];
     for (final link in due) {
       _triedByItself[link.id] = _now();
@@ -120,7 +116,7 @@ class CloudRefresher extends ChangeNotifier {
     Future<void> Function()? after,
     bool Function() mayGoOn = _always,
   }) async {
-    if (!_isOpen || isRunning(linkId)) return null;
+    if (!isOpen || isRunning(linkId)) return null;
     try {
       final read = await _whileRunning(linkId, (client) async {
         if (after != null) await client.untilCancelled(after());
@@ -153,7 +149,7 @@ class CloudRefresher extends ChangeNotifier {
   };
 
   Future<CloudResult?> apply(CloudLinkEntry read, CloudListing listing, {bool bringBackDeleted = false}) async {
-    if (!_isOpen) return null;
+    if (!isOpen) return null;
     final link = _latestReadingLike(read);
     if (link == null) return null;
     final merge = mergeMachines(vault, link, listing, bringBackDeleted: bringBackDeleted, now: _now());

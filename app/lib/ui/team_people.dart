@@ -16,7 +16,7 @@ import 'item_card.dart';
 import 'page_or_dialog.dart';
 import 'team_action.dart';
 import 'vault_screen.dart' show NoticeBox;
-import 'vault_switcher.dart' show vaultNameOf;
+import 'vault_switcher.dart' show vaultNameOf, withVaultBadge;
 
 bool mayChange(Teams teams, SharedTeam team) =>
     teams.vault.account != null && teams.state == TeamsState.on && team.problem == null && !team.isOver;
@@ -376,6 +376,16 @@ class LostAccessWarning extends StatelessWidget {
   }
 }
 
+LostAccess _together(LostAccess a, LostAccess b) => (
+  vaults: [
+    ...{...a.vaults, ...b.vaults},
+  ],
+  couldEdit: a.couldEdit || b.couldEdit,
+  keyNoLongerHeldIn: [
+    ...{...a.keyNoLongerHeldIn, ...b.keyNoLongerHeldIn},
+  ],
+);
+
 List<HostEntry> _hostsOf(LostAccess lost) => [for (final vault in lost.vaults) ...vault.hosts];
 
 List<({SharedVault vault, CloudLinkEntry link})> _cloudsOf(LostAccess lost) => [
@@ -406,7 +416,10 @@ class CloudsToChange extends StatelessWidget {
                   vault.entry<GroupEntry>(link.groupId)?.name ?? t.noGroup,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                Text(link.provider.title, style: TextStyle(color: context.colors.muted, fontSize: 13)),
+                withVaultBadge(
+                  vault,
+                  Text(link.provider.title, style: TextStyle(color: context.colors.muted, fontSize: 13)),
+                ),
               ],
             ),
           ),
@@ -516,14 +529,18 @@ Future<void> changeRole(BuildContext context, Teams teams, SharedTeam team, Stri
 
 Future<bool> removePerson(BuildContext context, Teams teams, SharedTeam team, String account) {
   final t = AppLocalizations.of(context);
-  final person = personName(t, teams, team, account), lost = accessOf(team, [account]);
+  final person = personName(t, teams, team, account);
+  var lost = accessOf(team, [account]);
   return showTeamAction(
     context,
     title: t.teamRemoveTitle(person),
     confirm: t.teamRemove,
     danger: true,
     body: (_) => lost.vaults.isEmpty ? Text(t.teamRemoveNoVaults) : LostAccessWarning(person: person, lost: lost),
-    run: ({required losses}) => teams.removeMember(team.id, account, losses: losses),
+    run: ({required losses}) {
+      lost = _together(lost, accessOf(team, [account]));
+      return teams.removeMember(team.id, account, losses: losses);
+    },
     after: () => afterLostAccess(t, lost),
   );
 }

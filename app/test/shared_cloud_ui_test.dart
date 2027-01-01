@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:tildeck/cloud/cloud_refresher.dart';
 import 'package:tildeck/l10n/app_localizations.dart';
 import 'package:tildeck/teams/team_event.dart';
@@ -7,6 +8,7 @@ import 'package:tildeck/teams/teams.dart';
 import 'package:tildeck/ui/cloud_link_page.dart';
 import 'package:tildeck/ui/kept_entries_page.dart';
 import 'package:tildeck/ui/team_page.dart';
+import 'package:tildeck/ui/team_people.dart';
 import 'package:tildeck/vault/models.dart';
 
 import 'fake_clouds.dart';
@@ -196,6 +198,52 @@ void main() {
     await tester.closeWorldOf(dana);
   });
 
+  testWidgets('a vault given while the question was open, and one done before a retry, are both counted', (
+    tester,
+  ) async {
+    final world = await tester.teamWorld();
+    final dana = await tester.personIn(world, danaId, 'dana'), noam = await tester.personIn(world, noamId, 'noam');
+    late String staging;
+    await tester.outside(() async {
+      await dana.createTeam();
+      await dana.shared.putAll([folder, link('first')]);
+      await dana.add(noam, TeamRole.editor);
+      staging = await dana.teams.createSharedVault(dana.team.id, 'Staging');
+      await dana.team.vaults[staging]!.putAll([folder, link('link')]);
+      await dana.sync();
+    });
+    tester.window(desktopWindow);
+    late BuildContext inside;
+    await tester.pumpWidget(
+      localized(
+        Scaffold(
+          body: Builder(
+            builder: (context) {
+              inside = context;
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    removePerson(inside, dana.teams, dana.team, noamId).ignore();
+    await tester.pumpAndSettle();
+    await tester.outside(() => dana.teams.setRole(dana.team.id, staging, noamId, TeamRole.editor));
+    var newKeys = 0;
+    world.server.before = (call) {
+      if (call == 'PUT vault key' && ++newKeys == 2) throw http.ClientException('no network');
+    };
+    await press(tester, 'teamConfirm');
+    await tester.until(() => find.text(t.teamErrorUnanswered).evaluate().isNotEmpty, 'the answer that is missing');
+    expect(byKey('accessEnded'), findsNothing);
+    await press(tester, 'teamConfirm');
+    await tester.until(() => byKey('accessEnded').evaluate().isNotEmpty, 'the new keys');
+    expect(newKeys, 3);
+    expect(find.text('DigitalOcean'), findsNWidgets(2));
+    expect(byKey('vaultBadge-$staging'), findsOneWidget);
+    await tester.closeWorldOf(dana);
+  });
+
   testWidgets('a machine that came back while its removal was being decided is not removed', (tester) async {
     final dana = await share(tester, [folder, link('link')]);
     final cloudLink = dana.shared.cloudLinks.single;
@@ -215,25 +263,31 @@ void main() {
     await tester.closeWorldOf(dana);
   });
 
-  testWidgets('a vault whose role was lost while the list was open opens no form', (tester) async {
-    final noam = await share(tester, const [], role: TeamRole.editor);
-    late BuildContext inside;
-    await tester.pumpWidget(
-      localized(
-        Builder(
-          builder: (context) {
-            inside = context;
-            return const SizedBox();
-          },
+  for (final (what, lose) in <(String, Future<void> Function(TeamDevice))>[
+    ('role', (noam) async => noam.shared.role = TeamRole.reader),
+    ('access', (noam) => noam.shared.deleteFromDevice()),
+  ]) {
+    testWidgets('a vault whose $what was lost while the list was open opens no form', (tester) async {
+      final noam = await share(tester, const [], role: TeamRole.editor);
+      late BuildContext inside;
+      await tester.pumpWidget(
+        localized(
+          Builder(
+            builder: (context) {
+              inside = context;
+              return const SizedBox();
+            },
+          ),
         ),
-      ),
-    );
-    noam.shared.role = TeamRole.reader;
-    await showCloudLink(inside, noam.shared, provider: CloudProvider.hetzner);
-    await tester.pumpAndSettle();
-    expect(find.byType(CloudLinkPage), findsNothing);
-    await tester.closeWorldOf(noam);
-  });
+      );
+      final shared = noam.shared;
+      await tester.runAsync(() => lose(noam));
+      await showCloudLink(inside, shared, provider: CloudProvider.hetzner);
+      await tester.pumpAndSettle();
+      expect(find.byType(CloudLinkPage), findsNothing);
+      await tester.closeWorldOf(noam);
+    });
+  }
 
   testWidgets('an account that waits for a decision after a restore is named', (tester) async {
     final world = await tester.teamWorld();
