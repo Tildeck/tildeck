@@ -14,7 +14,7 @@ import 'vault_switcher.dart';
 import 'vault_transfer_parts.dart';
 
 List<Vault> vaultsToCopyTo(Vault from) => [
-  if (from.takesChanges)
+  if (from.takesChanges && from.personal.allVaults.contains(from))
     for (final vault in from.personal.allVaults)
       if (vault != from && vault.takesChanges) vault,
 ];

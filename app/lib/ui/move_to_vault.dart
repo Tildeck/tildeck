@@ -13,6 +13,7 @@ import 'copy_to_vault.dart' show vaultsToCopyTo;
 import 'entry_users.dart';
 import 'file_texts.dart';
 import 'form_section.dart';
+import 'vault_screen.dart' show NoticeBox;
 import 'vault_switcher.dart';
 import 'vault_transfer_parts.dart';
 
@@ -52,6 +53,7 @@ class _MoveDialogState extends State<_MoveDialog> {
   final _unticked = <EntrySecret>{};
   MovePlan? _moving;
   MoveOutcome? _outcome;
+  var _cloudsNotRead = const <CloudLinkEntry>[];
   late final _vaults = Listenable.merge([widget.from, widget.from.personal]);
 
   @override
@@ -88,7 +90,7 @@ class _MoveDialogState extends State<_MoveDialog> {
       _moving = plan;
       _outcome = null;
     });
-    final outcome = await plan.carryOut();
+    final outcome = await plan.carryOut(onNotRead: (links) => _cloudsNotRead = links);
     if (!mounted) return;
     if (outcome == MoveOutcome.moved) return closeRouteOf<Vault>(context, plan.target);
     setState(() {
@@ -156,6 +158,7 @@ class _MoveDialogState extends State<_MoveDialog> {
           joinedNames([vaultNameOf(t, widget.from)]),
           joinedNames([vaultNameOf(t, target)]),
         ),
+        MoveOutcome.cloudNotRead => t.moveCloudNotRead(joinedNames(_cloudsNotRead.map(_nameOf))),
         _ => t.moveNotStarted,
       },
       key: ValueKey('moveNotice-${outcome.name}'),
@@ -179,11 +182,22 @@ class _MoveDialogState extends State<_MoveDialog> {
           style: TextStyle(color: context.colors.danger),
         )
       else ...[
+        if (plan.links.isNotEmpty && plan.target is SharedVault)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: NoticeBox(
+              key: const ValueKey('cloudSharedKey'),
+              icon: Icons.warning_amber_rounded,
+              color: context.colors.danger,
+              text: t.cloudSharedKey,
+            ),
+          ),
         ..._nameTaken(t, plan),
         if (widget.group case final group?) NamedLine(Icons.folder_outlined, joinedNames([leafOf(group)])),
         NamedEntries([
           for (final entry in plan.copies.chosen)
             if (entry is! GroupEntry) entry,
+          ...plan.links,
         ], nameOf: _nameOf),
         if (widget.from is SharedVault)
           Padding(
@@ -278,6 +292,8 @@ class _MoveDialogState extends State<_MoveDialog> {
         entry is CloudLinkEntry
             ? t.moveLeftOutCloud(joinedNames([entryNameOf(entry)]), users)
             : leftOutReason(t, entry, users),
+    for (final MapEntry(key: link, value: hosts) in plan.hostsStayingWithoutLink.entries)
+      if (hosts.isNotEmpty) t.moveCloudLeavesHosts(joinedNames([_nameOf(link)]), joinedNames(hosts.map(entryNameOf))),
     if (plan.copies.withoutTheirRoute.isNotEmpty)
       t.moveLeftOutRoute(joinedNames(plan.copies.withoutTheirRoute.map(entryNameOf))),
   ]);
@@ -291,7 +307,6 @@ class _MoveDialogState extends State<_MoveDialog> {
   String _reasonOf(AppLocalizations t, MoveBlock block) {
     final names = joinedNames(block.entries.map(_nameOf));
     return switch (block.reason) {
-      MoveObstacle.cloudAccount => t.moveBlockedCloud(names),
       MoveObstacle.newerVersion => t.moveBlockedNewer(names),
       MoveObstacle.differsFromServer => t.moveBlockedUnsettled(names),
     };

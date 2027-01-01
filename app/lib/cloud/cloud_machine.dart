@@ -46,6 +46,8 @@ class CloudListing {
   final List<CloudMachine> machines;
   final Set<String> read;
   final List<CloudProblem> problems;
+
+  bool get isWhole => read.isNotEmpty && problems.every((problem) => read.contains(problem.scope));
 }
 
 class CloudFailure implements Exception {

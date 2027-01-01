@@ -11,7 +11,6 @@ import 'azure.dart';
 import 'cloud_client.dart';
 import 'cloud_machine.dart';
 import 'cloud_merge.dart';
-import 'host_ids.dart';
 import 'token_clouds.dart';
 
 class CloudRefresher extends ChangeNotifier {
@@ -154,7 +153,7 @@ class CloudRefresher extends ChangeNotifier {
     if (link == null) return null;
     final merge = mergeMachines(vault, link, listing, bringBackDeleted: bringBackDeleted, now: _now());
     if (merge == null) return null;
-    final id = vault.lastCloudRefresh(link.id)?.id ?? hostIdFor(link.hostIdSeed, 'last refresh');
+    final id = vault.lastCloudRefresh(link.id)?.id ?? CloudRefreshEntry.idFor(link.hostIdSeed);
     final refresh = CloudRefreshEntry(id: id, linkId: link.id, at: _now(), result: merge.result);
     await vault.putAll([refresh], refreshed: merge.hosts);
     return merge.result;

@@ -434,11 +434,13 @@ abstract class Vault extends ChangeNotifier {
   Future<void> putAllOrNone(
     Iterable<VaultEntry> entries, {
     Iterable<String> deleting = const [],
+    Iterable<String> startingDeleted = const [],
     Future<void> Function()? togetherWith,
   }) async {
     _requireUnlocked();
     await _showOnceWritten(
       [
+        for (final id in startingDeleted) _stagedAsDeleted(id),
         for (final entry in entries) _staged(entry, editedAt: _editTimeOf(entry.id)),
         for (final id in deleting) ?_stagedDeletion(id),
       ],
@@ -450,7 +452,7 @@ abstract class Vault extends ChangeNotifier {
   _Staged? _onWhatIsHere(_Staged one) {
     _requireUnlocked();
     final entry = one.entry, id = one.record.id;
-    if (entry == null) return _stagedDeletion(id);
+    if (entry == null) return one.before == null ? _stagedAsDeleted(id) : _stagedDeletion(id);
     if (one.opened != null && !_entries.containsKey(id)) return null;
     return _staged(onLatest(this, entry, opened: one.opened), editedAt: _editTimeOf(id));
   }
@@ -533,6 +535,11 @@ abstract class Vault extends ChangeNotifier {
     if (current == null || current.deleted) return null;
     final tombstone = _tombstone(id, _nextVersion(current)).inPlaceOf(current);
     return (key: _keyInUse, before: current, opened: _entries[id], record: tombstone, entry: null);
+  }
+
+  _Staged _stagedAsDeleted(String id) {
+    _requireTakesChanges();
+    return (key: _keyInUse, before: null, opened: null, record: _tombstone(id, 1), entry: null);
   }
 
   void _show(_Staged staged) {

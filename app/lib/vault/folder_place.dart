@@ -41,11 +41,13 @@ class FolderPlace {
       if (name.isNotEmpty) name,
   ].fold(to, (parent, name) => _asSpelledIn(_existing, childPath(parent, name)));
 
+  List<GroupEntry> inside(Vault from) => [
+    for (final group in from.groups)
+      if (isInGroup(path, group.name)) group,
+  ];
+
   List<GroupEntry> groupsOf(Vault from) {
-    final inside = [
-      for (final group in from.groups)
-        if (isInGroup(path, group.name)) group,
-    ];
+    final inside = this.inside(from);
     if (merges) return [for (final group in inside) GroupEntry(id: group.id, name: placeOf(group.name))];
     final own = from.groupNamed(path);
     final top =

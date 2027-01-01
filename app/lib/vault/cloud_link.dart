@@ -128,6 +128,9 @@ class CloudLinkEntry extends VaultEntry {
 
   List<String> get seeds => [hostIdSeed, ...formerSeeds];
 
+  CloudLinkEntry movedTo({required String linkId, required String idSeed, required String groupId}) =>
+      fromJson(linkId, {...dataJson(), 'group_id': groupId, 'host_id_seed': idSeed, 'former_seeds': const []})!;
+
   bool readsTheSameAs(CloudLinkEntry other) =>
       provider == other.provider &&
       mapEquals(credentials, other.credentials) &&
@@ -193,6 +196,11 @@ class CloudRefreshEntry extends VaultEntry {
   final DateTime at;
   final CloudResult result;
 
+  static String idFor(String hostIdSeed) => hostIdFor(hostIdSeed, 'last refresh');
+
+  CloudRefreshEntry movedTo({required String linkId, required String idSeed}) =>
+      CloudRefreshEntry(id: idFor(idSeed), linkId: linkId, at: at, result: result);
+
   @override
   String get type => recordType;
 
@@ -243,6 +251,9 @@ class CloudOrigin {
   final CloudAbsence? absence;
 
   CloudOrigin withAbsence(CloudAbsence? absence) => fromJson({...toJson(), 'absence': absence?.name})!;
+
+  CloudOrigin movedTo({required String linkId, required String idSeed}) =>
+      fromJson({...toJson(), 'link_id': linkId, 'id_seed': idSeed})!;
 
   CloudOrigin withOwnTags(List<String> ownTags) => fromJson({...toJson(), 'own_tags': ownTags})!;
 

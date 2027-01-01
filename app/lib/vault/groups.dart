@@ -79,7 +79,7 @@ Future<TakeBack> deleteGroupKeepingHosts(Vault vault, String path) {
   }.difference({...ancestorsOf(parent), parent});
   final names = numberedNames({
     for (final e in raised)
-      if (e is GroupEntry && taken.contains(e.name) && (!e.isOnlyAName || _cloudLinksOf(vault, [e]).isNotEmpty)) e.name,
+      if (e is GroupEntry && taken.contains(e.name) && (!e.isOnlyAName || cloudLinksOf(vault, [e]).isNotEmpty)) e.name,
     ...groupPathsOf(raised.whereType<HostEntry>()).intersection(givingSettings),
   }, taken: taken.union(groupPathsOf(raised)));
   final kept = {for (final e in outside.whereType<GroupEntry>()) canonicalGroup(e.name)};
@@ -96,11 +96,7 @@ Future<TakeBack> deleteGroupKeepingHosts(Vault vault, String path) {
     path,
     (group) => group == path ? null : canonicalGroup('$parent/${group.substring(path.length)}'),
   );
-  return changeForNow(
-    vault,
-    entries: [...moved, ...refolded],
-    deleting: [...own, ...merged, ..._cloudLinksOf(vault, own)],
-  );
+  return changeForNow(vault, entries: [...moved, ...refolded], deleting: [...own, ...merged, ..._cloudsOf(vault, own)]);
 }
 
 Future<TakeBack> deleteGroupWithHosts(Vault vault, String path) {
@@ -108,7 +104,7 @@ Future<TakeBack> deleteGroupWithHosts(Vault vault, String path) {
     for (final g in vault.groups)
       if (isInGroup(path, g.name)) g,
   ];
-  return changeForNow(vault, deleting: [...hostsInGroup(vault, path), ...groups, ..._cloudLinksOf(vault, groups)]);
+  return changeForNow(vault, deleting: [...hostsInGroup(vault, path), ...groups, ..._cloudsOf(vault, groups)]);
 }
 
 List<HostEntry> hostsInGroup(Vault vault, String path) => [
@@ -116,9 +112,13 @@ List<HostEntry> hostsInGroup(Vault vault, String path) => [
     if (isInGroup(path, h.group)) h,
 ];
 
-List<VaultEntry> _cloudLinksOf(Vault vault, List<GroupEntry> groups) => [
+List<CloudLinkEntry> cloudLinksOf(Vault vault, List<GroupEntry> groups) => [
   for (final link in vault.cloudLinks)
-    if (groups.any((g) => g.id == link.groupId)) ...linkWithItsRefresh(vault, link),
+    if (groups.any((g) => g.id == link.groupId)) link,
+];
+
+List<VaultEntry> _cloudsOf(Vault vault, List<GroupEntry> groups) => [
+  for (final link in cloudLinksOf(vault, groups)) ...linkWithItsRefresh(vault, link),
 ];
 
 List<VaultEntry> linkWithItsRefresh(Vault vault, CloudLinkEntry link) => [link, ?vault.lastCloudRefresh(link.id)];

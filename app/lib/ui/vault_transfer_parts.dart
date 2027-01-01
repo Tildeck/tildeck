@@ -140,6 +140,8 @@ String Function(VaultEntry entry) namesIn(Vault vault) =>
       DatabaseEntry(:final username, :final hostId, :final database, :final kind, :final port) =>
         '$username@${vault.entry<HostEntry>(hostId)?.name ?? ''}/$database '
             '(${entry.isInContainer ? entry.container : '${kind.title} $port'})',
+      CloudLinkEntry(:final provider, :final groupId) =>
+        '${provider.title} (${vault.entry<GroupEntry>(groupId)?.name ?? ''})',
       _ => entryNameOf(entry),
     };
 
@@ -151,5 +153,6 @@ IconData entryIconOf(VaultEntry entry) => switch (entry) {
   SnippetEntry() => Icons.code_rounded,
   PortForwardEntry() => Icons.swap_horiz_rounded,
   DatabaseEntry() => Icons.storage_rounded,
+  CloudLinkEntry() => Icons.cloud_outlined,
   _ => Icons.alt_route_rounded,
 };
