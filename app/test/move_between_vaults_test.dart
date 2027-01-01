@@ -503,6 +503,29 @@ void main() {
       expect(dana.shared.entry<SnippetEntry>(startupSnippetIdOf(dana.shared, moved)), isNull);
     });
 
+    test('connects directly when its folder used a relay agent, not through the proxy of the folder above', () async {
+      await given(
+        personal: [
+          const ProxyEntry(id: 'proxy', name: 'office', host: 'proxy.example.com', port: 1080),
+          const RelayEntry(id: 'relay', name: 'agent', agentId: 'agent'),
+          const GroupEntry(id: 'outer', name: 'servers', proxyId: 'proxy'),
+          const GroupEntry(id: 'inner', name: 'servers/live', proxyId: 'relay'),
+          const GroupEntry(id: 'broken', name: 'servers/old', proxyId: 'deleted'),
+          _host('web', group: 'servers/live'),
+          _host('old', group: 'servers/old'),
+          _host('mail', group: 'servers'),
+        ],
+      );
+      final plan = folderToShared('servers');
+      expect(plan.copies.leftOut.single.entry.id, 'relay');
+      expect(plan.copies.withoutTheirRoute.map((host) => host.name), ['old']);
+      await moves(plan);
+      for (final name in ['web', 'old']) {
+        expect(ProxyChoice.of(dana.shared, dana.shared.hostNamed(name)).isNone, isTrue);
+      }
+      expect(ProxyChoice.of(dana.shared, dana.shared.hostNamed('mail')).proxy?.name, 'office');
+    });
+
     test('runs no snippet of the folder above in place of one that was deleted from its own folder', () async {
       await given(
         personal: [

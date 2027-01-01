@@ -334,6 +334,9 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | A group that is linked to a cloud account, or holds one, cannot be moved. Its hosts can (2027-01-01) | Cloud accounts cannot be in a shared vault yet | Shlomi |
 | A move uses a key, identity, or proxy that the target already has, when it is the same in every detail (2027-01-01) | Moving hosts one after the other would otherwise copy the same key each time | Shlomi |
 | History, logs, commands, and workspaces follow a moved host for the user who moves it. Home screen shortcuts do not (2027-01-01) | They point to the host by its vault and id, and only the user's own can be changed | Shlomi |
+| A group that was inside another one stands at the top level after a move. In a merge, a host keeps its own port, route, and commands, but takes a user name it does not have, the environment variables, and the look of the terminal from the group there (2027-01-01) | The groups above it stay behind, and the user chose the group to merge into | Agent |
+| A key stays in the source while a host that stays offers the keys of the vault through agent forwarding (2027-01-01) | The app cannot tell which key its server needs | Agent |
+| Copying a host does not copy its databases. The box that saves a database in a shared vault is not ticked, except while changing one that is saved there with its password (2027-01-01) | Sharing a password is a choice of its own | Agent |
 | Folded groups and remembered run targets of a shared vault are not stored | They would change the vault for everyone | Agent |
 
 ## The title bar on Windows (2026-12-27)

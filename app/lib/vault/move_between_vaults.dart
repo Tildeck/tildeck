@@ -58,7 +58,8 @@ class MovePlan {
             }.toList(),
     };
     final folders = [
-      for (final host in hosts) ...from.groupChain(host.group),
+      for (final entry in copies.taken)
+        if (from.entry<HostEntry>(entry.id) case final host?) ...from.groupChain(host.group),
       if (folder != null) ...from.groupChain(folder.path),
     ];
     _involved = {

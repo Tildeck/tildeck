@@ -113,7 +113,10 @@ class CopyPlan {
       if (entry is GroupEntry) _leaveOutRelayOf(entry, entry.proxyId);
       return;
     }
-    final host = folder?.placed(entry, flattened: () => _withoutGroup(from, entry)) ?? _withoutGroup(from, entry);
+    final placed = folder?.placed(entry, flattened: () => _withoutGroup(from, entry)) ?? _withoutGroup(from, entry);
+    final inherited = folder != null && placed.proxyId == null ? ProxyChoice.of(from, entry) : const ProxyChoice();
+    final losesItsProxy = inherited.relay != null || inherited.broken;
+    final host = losesItsProxy ? placed.changedBy({'no_proxy': true}) as HostEntry : placed;
     _taken[host.id] = host;
     referencesOf(host).forEach(_takeById);
     final proxy = from.entry<VaultEntry>(host.proxyId);
@@ -121,6 +124,7 @@ class CopyPlan {
     if (from.entry<CloudLinkEntry>(entry.cloud?.linkId) case final link?) _leaveOut(link, usedBy: host);
     final routeIsBroken =
         host.jumpHostIds.any((id) => from.entry<HostEntry>(id) == null) ||
+        inherited.broken ||
         host.proxyId != null && proxy is! ProxyEntry && proxy is! RelayEntry;
     if (routeIsBroken) withoutTheirRoute.add(host);
   }
