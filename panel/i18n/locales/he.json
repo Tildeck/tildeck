@@ -252,6 +252,10 @@
         "label": "צוותים",
         "help": "האם משתמשים יכולים ליצור צוותים ולשתף ביניהם שרתים, מפתחות ו-Snippets דרך השרת הזה. כיבוי עוצר את הסנכרון של הכספות המשותפות ולא מוחק כלום."
       },
+      "backups": {
+        "label": "גיבוי כספות",
+        "help": "האם השרת הזה מגבה את הכספות של המשתמשים ליעדים שהם מגדירים, כמו S3 או SFTP. כיבוי עוצר את הגיבויים ולא מוחק כלום."
+      },
       "smtp_host": {
         "label": "שרת SMTP",
         "help": "שם השרת של שרת הדואר."
@@ -327,6 +331,10 @@
         "off": "כבוי",
         "on": "פועל"
       },
+      "backups": {
+        "off": "כבוי",
+        "on": "פועל"
+      },
       "require_totp": {
         "off": "כל משתמש מחליט",
         "on": "חובה לכולם"
@@ -379,6 +387,8 @@
       "other_devices_revoked": "שאר המכשירים נותקו",
       "relay_agent_added": "Relay agent נוסף",
       "relay_agent_removed": "Relay agent הוסר",
+      "backup_destination_added": "נוסף יעד גיבוי",
+      "backup_destination_removed": "הוסר יעד גיבוי",
       "relay_connected": "חיבור דרך Relay agent",
       "relay_refused": "Relay agent סירב לכתובת",
       "team_created": "צוות נוצר",

@@ -8,6 +8,7 @@ VALUES = {
     "server": "https://sync.example.test",
     "device": "Laptop",
     "agent": "Office",
+    "place": "sftp.example.test:backups",
     "by": "inviter@example.test",
     "team": "Operations",
     "email": "person@example.test",

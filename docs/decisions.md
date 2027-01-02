@@ -501,3 +501,18 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | The font stays Heebo | Apple licenses its font only for its own platforms | Agent |
 | The large title does not shrink into the bar when the list scrolls | The search below it stays in place, and there is nothing to keep in step with the scrolling | Agent |
 | Beside the title of a list, the button that adds an entry is a plus sign on every phone. Before, it had its text from 400 pixels up | The title stays in the middle | Agent |
+
+## Automatic backups (2027-01-02)
+
+| Decision | Why | Who |
+|---|---|---|
+| The server makes the backups, not a device | They also run when every device is off, and a synced vault is the same on all of them | Shlomi |
+| The user chooses where they go, more than one place if wanted: S3, SFTP, FTP, and WebDAV first, then shared vaults, then Google Drive, OneDrive, and Dropbox | A backup on the same server is lost with it | Shlomi |
+| The server keeps the access details of a destination, and whoever controls the server can use them | Without them it could not work alone | Shlomi |
+| Once a day when something changed, 30 backups for each destination, which the user can change. An email after two days without a good backup | A quiet vault makes no copies, and nobody finds out about a broken backup on the day they need it | Shlomi |
+| Files stay at the destination when it is removed or the account is deleted | They belong to the user | Shlomi |
+| Addresses on the server's own network are allowed, without a setting | Many back up to a NAS beside the server | Shlomi |
+| `rclone` copies the files, as a program of its own that gets the access details in its environment | It knows all of these services and the ones to come, and nothing is written to a disk | Agent |
+| The file has the format of the backup that the app saves | One format to read, and a file from a destination also opens without the server | Agent |
+| Restoring offers what was deleted or changed since. Logs, history, relay agents, and sign-in details for shared hosts are in the file and not in the list | They are not what someone looks for after a mistake | Agent |
+| A group, a snippet folder, and a known host count as the same when their name or address is the same | A new group with the old name would otherwise appear twice | Agent |

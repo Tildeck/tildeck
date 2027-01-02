@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import audit, crypto
 from app.accounts import is_email
 from app.config import is_placeholder
-from app.models import Account, Admin, Setting
+from app.models import Account, Admin, BackupDestination, Setting
 
 logger = logging.getLogger("tildeck.settings")
 
@@ -155,6 +155,14 @@ REGISTRY: dict[str, SettingSpec] = {
             kind="choice",
             choices=("off", "on"),
             description="Whether users may create teams and use shared vaults; off deletes nothing",
+        ),
+        SettingSpec(
+            key="backups",
+            env_var="BACKUPS",
+            default="on",
+            kind="choice",
+            choices=("off", "on"),
+            description="Whether this server backs up users' vaults to destinations they set; off deletes nothing",
         ),
     )
 }
@@ -384,6 +392,7 @@ async def assert_startup_state(session: AsyncSession) -> None:
     for name, secret in (
         ("administrators' authenticators", Admin.totp_secret_encrypted),
         ("users' authenticators", Account.totp_secret_encrypted),
+        ("backup destinations", BackupDestination.options_encrypted),
     ):
         any_secret = await session.scalar(select(secret).where(secret.is_not(None)).limit(1))
         if any_secret is not None:

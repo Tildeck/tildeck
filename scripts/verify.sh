@@ -295,6 +295,10 @@ verify_image() {
     err "The runtime image does not contain the built panel."
     return 1
   fi
+  if ! docker run --rm --entrypoint sh "$SERVER_RUNTIME_IMAGE" -c 'rclone version && command -v ssh-keyscan' >/dev/null; then
+    err "The runtime image cannot run rclone and ssh-keyscan, which the backups need."
+    return 1
+  fi
   log "runtime image: user $user (UID $uid), panel included, health check calls /api/health/ready"
 }
 

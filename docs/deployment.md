@@ -145,6 +145,10 @@ Registration is closed until you change it: choose invitations or open registrat
 
 People can run [relay agents](relay-agent.md) to reach SSH servers behind a router through this server. The server passes the encrypted SSH connection on, so the traffic of those connections goes through it, twice. **Relay agents** in **Settings** turns this off for everyone. The page of each user lists their agents, where you can remove one, and the activity log has a line for each connection with its device, agent, and address. The limits, 10 agents and 100 connections at one time for each account, cannot be changed. A restart or an update of the server ends the connections that are open.
 
+People can have the server back up their vaults every day to storage of their own: S3, SFTP, FTP, or WebDAV. The server connects to the addresses that they enter, also on its own network, and keeps the access details encrypted in the database. **Vault backups** in **Settings** turns this off for everyone and deletes nothing. These backups hold one vault each. They do not replace the [backup of the server](#backups).
+
+When an upload to S3 is cut off, for example by a restart of the server, its parts can stay in the bucket unseen and cost money. A lifecycle rule of the bucket that deletes incomplete multipart uploads after a day prevents this. On other storage, a file that was cut off can stay in the folder, and the server does not list it.
+
 ## Backups
 
 The database holds everything. This creates `~/tildeck/backup.sh`, once:

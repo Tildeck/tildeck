@@ -193,6 +193,14 @@ class ApiClient {
           return AddedRelayAgent.fromJson(value);
         case 'ApproveRequest':
           return ApproveRequest.fromJson(value);
+        case 'BackupDestinationChange':
+          return BackupDestinationChange.fromJson(value);
+        case 'BackupDestinationView':
+          return BackupDestinationView.fromJson(value);
+        case 'BackupFileView':
+          return BackupFileView.fromJson(value);
+        case 'BackupOverview':
+          return BackupOverview.fromJson(value);
         case 'ClaimRequest':
           return ClaimRequest.fromJson(value);
         case 'Conflict':
@@ -201,6 +209,8 @@ class ApiClient {
           return DeletionRequest.fromJson(value);
         case 'DeletionResult':
           return DeletionResult.fromJson(value);
+        case 'DestinationOptions':
+          return DestinationOptions.fromJson(value);
         case 'DeviceInfo':
           return DeviceInfo.fromJson(value);
         case 'DeviceView':
@@ -211,6 +221,10 @@ class ApiClient {
           return ErrorBody.fromJson(value);
         case 'ErrorCode':
           return ErrorCodeTypeTransformer().decode(value);
+        case 'HostKeyRequest':
+          return HostKeyRequest.fromJson(value);
+        case 'HostKeyView':
+          return HostKeyView.fromJson(value);
         case 'Inviter':
           return Inviter.fromJson(value);
         case 'KdfParams':
@@ -221,6 +235,8 @@ class ApiClient {
           return MemberKeysView.fromJson(value);
         case 'ModelSealed':
           return ModelSealed.fromJson(value);
+        case 'NewBackupDestination':
+          return NewBackupDestination.fromJson(value);
         case 'NewEvent':
           return NewEvent.fromJson(value);
         case 'NewGeneration':

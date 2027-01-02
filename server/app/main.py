@@ -11,14 +11,14 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app import admins, housekeeping, migrations_runner, panel, settings_store, totp_policy
+from app import admins, backups, housekeeping, migrations_runner, panel, settings_store, totp_policy
 from app.body_limit import BodyLimitMiddleware, RequestTooLarge
 from app.config import get_app_version, get_settings
 from app.db import async_session
 from app.mailer import SmtpMailer
 from app.protocol import ApiError, ErrorCode
 from app.relay import hub
-from app.routers import account, account_changes, admin, health, links, relay, shared_vaults, sync, teams
+from app.routers import account, account_changes, admin, backup, health, links, relay, shared_vaults, sync, teams
 
 # Uvicorn configures only its own loggers. Without this every app log line
 # below WARNING is dropped.
@@ -72,7 +72,12 @@ async def lifespan(app: FastAPI):
         await session.commit()
         await admins.ensure_setup_token(session)
     logger.info("Tildeck server %s started", get_app_version())
-    background = [asyncio.create_task(housekeeping.run(app)), asyncio.create_task(hub.keep_rechecking())]
+    background = [
+        asyncio.create_task(housekeeping.run(app)),
+        asyncio.create_task(hub.keep_rechecking()),
+        asyncio.create_task(backups.run()),
+        asyncio.create_task(backups.run_alerts(app)),
+    ]
     try:
         yield
     finally:
@@ -132,6 +137,7 @@ def create_app() -> FastAPI:
     app.include_router(sync.router)
     app.include_router(relay.router)
     app.include_router(relay.sockets)
+    app.include_router(backup.router)
     app.include_router(teams.router)
     app.include_router(shared_vaults.router)
     app.include_router(links.router)

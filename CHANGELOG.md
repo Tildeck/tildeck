@@ -6,6 +6,7 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Added
 
+- Automatic backups: the server copies your vault to storage you choose, S3, SFTP, FTP, or WebDAV, once a day when something changed, also while your devices are off. Add a destination under Settings, Backup. To restore, choose a backup, see what was deleted or changed since, and mark what comes back. The backups are encrypted with your vault's key. The server keeps the access details of the destination and can use them, so give it an account that reaches only that folder. An administrator can turn automatic backups off. Shared vaults are not included yet.
 - Move hosts or a whole group to another vault, from the menu of a host, a selection, or a group. Passwords, keys, and everything else they use go along, and what nothing else uses leaves the old vault. Before the move, Tildeck shows what goes, what stays behind, and who else uses the same key. Nothing is deleted until the server has the copies.
 - A cloud account can be linked in a shared vault, and its machines appear as hosts for the whole team. Choose the vault when you link the account. Editors and managers can refresh it, and everyone with access to the vault gets its key, so use a separate key that can only read. When you remove a person, Tildeck names the accounts whose key to replace. Version 0.3.0 shows the hosts, but not the account.
 - Copying a host to another vault copies its saved databases and port forwarding rules too. The passwords of the databases are copied only if you tick them.

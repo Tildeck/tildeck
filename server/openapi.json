@@ -182,6 +182,141 @@
         "title": "ApproveRequest",
         "type": "object"
       },
+      "BackupDestinationChange": {
+        "properties": {
+          "keep": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Keep",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "keep"
+        ],
+        "title": "BackupDestinationChange",
+        "type": "object"
+      },
+      "BackupDestinationView": {
+        "properties": {
+          "backed_up_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last good backup",
+            "title": "Backed Up At"
+          },
+          "cleaning_failed": {
+            "description": "Old backups could not be deleted",
+            "title": "Cleaning Failed",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last try failed; absent after a good backup",
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "keep": {
+            "title": "Keep",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "s3",
+              "sftp",
+              "ftp",
+              "webdav"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "place": {
+            "description": "Where the backups go, without access details",
+            "title": "Place",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "place",
+          "keep",
+          "created_at",
+          "backed_up_at",
+          "error",
+          "cleaning_failed"
+        ],
+        "title": "BackupDestinationView",
+        "type": "object"
+      },
+      "BackupFileView": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "size"
+        ],
+        "title": "BackupFileView",
+        "type": "object"
+      },
+      "BackupOverview": {
+        "properties": {
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/BackupDestinationView"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
+          "enabled": {
+            "description": "This server makes backups",
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "destinations"
+        ],
+        "title": "BackupOverview",
+        "type": "object"
+      },
       "ClaimRequest": {
         "properties": {
           "claim_token": {
@@ -284,6 +419,222 @@
           }
         },
         "title": "DeletionResult",
+        "type": "object"
+      },
+      "DestinationOptions": {
+        "properties": {
+          "access_key_id": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S3",
+            "title": "Access Key Id"
+          },
+          "bucket": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "pattern": "^[A-Za-z0-9._-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S3",
+            "title": "Bucket"
+          },
+          "encryption": {
+            "anyOf": [
+              {
+                "enum": [
+                  "explicit",
+                  "implicit",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "FTP",
+            "title": "Encryption"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "pattern": "^https?://[^\\s/?#@]+(/[^\\s?#]*)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S3; absent for Amazon",
+            "title": "Endpoint"
+          },
+          "folder": {
+            "default": "",
+            "description": "With S3, the folder inside the bucket",
+            "maxLength": 500,
+            "title": "Folder",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._:%][A-Za-z0-9._:%-]{0,252}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SFTP and FTP",
+            "title": "Host"
+          },
+          "host_key": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SFTP: the key that the user accepted, as type and base64",
+            "title": "Host Key"
+          },
+          "kind": {
+            "enum": [
+              "s3",
+              "sftp",
+              "ftp",
+              "webdav"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "passphrase": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opens the private key",
+            "title": "Passphrase"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SFTP, FTP, and WebDAV",
+            "title": "Password"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SFTP and FTP",
+            "title": "Port"
+          },
+          "private_key": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SFTP, in place of a password",
+            "title": "Private Key"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S3",
+            "title": "Region"
+          },
+          "secret_access_key": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "S3",
+            "title": "Secret Access Key"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "pattern": "^https?://[^\\s/?#@]+(/[^\\s?#]*)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "WebDAV",
+            "title": "Url"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SFTP, FTP, and WebDAV",
+            "title": "Username"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "DestinationOptions",
         "type": "object"
       },
       "DeviceInfo": {
@@ -483,6 +834,15 @@
           "shared_vault_not_found",
           "shared_vault_changed",
           "shared_vault_full",
+          "backups_disabled",
+          "backup_too_many_destinations",
+          "backup_destination_not_found",
+          "backup_file_missing",
+          "backup_unreachable",
+          "backup_sign_in_refused",
+          "backup_certificate_refused",
+          "backup_host_key_changed",
+          "backup_failed",
           "setup_not_needed",
           "invalid_setup_token",
           "invalid_totp",
@@ -493,6 +853,45 @@
         ],
         "title": "ErrorCode",
         "type": "string"
+      },
+      "HostKeyRequest": {
+        "properties": {
+          "host": {
+            "pattern": "^[A-Za-z0-9._:%][A-Za-z0-9._:%-]{0,252}$",
+            "title": "Host",
+            "type": "string"
+          },
+          "port": {
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "port"
+        ],
+        "title": "HostKeyRequest",
+        "type": "object"
+      },
+      "HostKeyView": {
+        "properties": {
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "host_key": {
+            "title": "Host Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_key",
+          "fingerprint"
+        ],
+        "title": "HostKeyView",
+        "type": "object"
       },
       "Inviter": {
         "properties": {
@@ -591,6 +990,44 @@
           "receiving_key"
         ],
         "title": "MemberKeysView",
+        "type": "object"
+      },
+      "NewBackupDestination": {
+        "properties": {
+          "auth_key": {
+            "description": "The authentication key of the current master password",
+            "title": "Auth Key",
+            "type": "string"
+          },
+          "keep": {
+            "default": 30,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Keep",
+            "type": "integer"
+          },
+          "options": {
+            "$ref": "#/components/schemas/DestinationOptions"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed when two-factor sign-in is on",
+            "title": "Totp Code"
+          }
+        },
+        "required": [
+          "auth_key",
+          "options"
+        ],
+        "title": "NewBackupDestination",
         "type": "object"
       },
       "NewEvent": {
@@ -3643,6 +4080,753 @@
         "summary": "Resend Verification",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/api/backup/destinations": {
+      "get": {
+        "operationId": "listBackupDestinations",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "List Destinations",
+        "tags": [
+          "backup"
+        ]
+      },
+      "post": {
+        "operationId": "addBackupDestination",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBackupDestination"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDestinationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, or this server does not make backups"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account has the most destinations it can have"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many requests"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The destination could not be used; the code says why"
+          }
+        },
+        "summary": "Add Destination",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/backup/destinations/{destination_id}": {
+      "delete": {
+        "operationId": "removeBackupDestination",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "title": "Destination Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The account is disabled, is being deleted, or has to turn two-factor sign-in on first"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such destination"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Stop backing up to a destination; the files there stay",
+        "tags": [
+          "backup"
+        ]
+      },
+      "patch": {
+        "operationId": "changeBackupDestination",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "title": "Destination Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupDestinationChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, or this server does not make backups"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such destination"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "Change Destination",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/backup/destinations/{destination_id}/files": {
+      "get": {
+        "operationId": "listBackupFiles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "title": "Destination Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BackupFileView"
+                  },
+                  "title": "Response Listbackupfiles",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, or this server does not make backups"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such destination"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          }
+        },
+        "summary": "List Files",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/backup/destinations/{destination_id}/files/{file_id}": {
+      "get": {
+        "operationId": "downloadBackupFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "destination_id",
+            "required": true,
+            "schema": {
+              "title": "Destination Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, or this server does not make backups"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such backup, or it is no longer at the destination"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The destination could not be used; the code says why"
+          }
+        },
+        "summary": "Download File",
+        "tags": [
+          "backup"
+        ]
+      }
+    },
+    "/api/backup/host-key": {
+      "post": {
+        "operationId": "readBackupHostKey",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Tildeck-Protocol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tildeck-Protocol"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostKeyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The email address is not confirmed, the account is disabled, is being deleted, or has to turn two-factor sign-in on first, or this server does not make backups"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The destination could not be used; the code says why"
+          }
+        },
+        "summary": "The key that an SFTP server shows now, for the user to compare",
+        "tags": [
+          "backup"
         ]
       }
     },

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:sodium/sodium_sumo.dart' show SecureKey;
 
@@ -32,7 +33,7 @@ class BackupException implements Exception {
 }
 
 Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto crypto) async {
-  final (:vaultId, :kdf, :wrapPw, :records) = _parse(text);
+  final (:vaultId, :kdf, :wrapPw, :records) = _parse(() => jsonDecode(text));
   final keys = await crypto.deriveKeys(password, kdf);
   final SecureKey vaultKey;
   try {
@@ -44,17 +45,26 @@ Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto cr
   }
   try {
     return [
-      for (final record in records)
-        if (_open(crypto, vaultKey, vaultId, record) case final entry? when entry is! EntryOfOneAccount) entry,
+      for (final json in records)
+        if (_entryIn(json, (record) => _open(crypto, vaultKey, vaultId, record)) case final entry?
+            when entry is! EntryOfOneAccount)
+          entry,
     ];
   } finally {
     vaultKey.dispose();
   }
 }
 
-({String vaultId, KdfParams kdf, Sealed wrapPw, List<StoredRecord> records}) _parse(String text) {
+({List<VaultEntry> entries, int unreadable}) readOwnBackup(PersonalVault vault, Uint8List bytes) {
+  final (:vaultId, kdf: _, wrapPw: _, :records) = _parse(() => utf8.decoder.fuse(json.decoder).convert(bytes));
+  if (vaultId != vault.vaultId) throw const BackupException(BackupProblem.notABackup);
+  final entries = [for (final json in records) ?_entryIn(json, vault.openBackedUp)];
+  return (entries: entries, unreadable: records.length - entries.length);
+}
+
+({String vaultId, KdfParams kdf, Sealed wrapPw, List<Object?> records}) _parse(Object? Function() read) {
   try {
-    final j = jsonDecode(text) as Map<String, dynamic>;
+    final j = read() as Map<String, dynamic>;
     if (j['format'] != backupFormat) throw const BackupException(BackupProblem.notABackup);
     if ((j['version'] as int? ?? 0) > backupVersion) throw const BackupException(BackupProblem.newerVersion);
     return (
@@ -62,14 +72,22 @@ Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto cr
       kdf: KdfParams.fromJson(j['kdf'] as Map<String, dynamic>),
       wrapPw: Sealed.fromJson(j['wrap_pw'] as Map<String, dynamic>),
       records: [
-        for (final r in (j['records'] as List).cast<Map<String, dynamic>>())
-          if (r['deleted'] != true) StoredRecord.fromJson(r),
+        for (final r in j['records'] as List)
+          if (r is! Map || r['deleted'] != true) r,
       ],
     );
   } on BackupException {
     rethrow;
   } catch (_) {
     throw const BackupException(BackupProblem.notABackup);
+  }
+}
+
+VaultEntry? _entryIn(Object? json, VaultEntry? Function(StoredRecord record) open) {
+  try {
+    return open(StoredRecord.fromJson(json as Map<String, dynamic>));
+  } catch (_) {
+    return null;
   }
 }
 

@@ -5,7 +5,7 @@ from pathlib import Path
 LOGO_CID = "logo@tildeck"
 LOGO_PNG = (Path(__file__).parent / "mail_logo.png").read_bytes()
 
-DETAILS = ("by", "team", "device", "agent", "server", "email", "code", "expires", "date")
+DETAILS = ("by", "team", "device", "agent", "place", "server", "email", "code", "expires", "date")
 SIDE_BY_SIDE_MAX = 28
 
 _FONT = "font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"

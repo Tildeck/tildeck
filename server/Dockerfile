@@ -13,6 +13,7 @@
 #   panel-source   panel deps + the panel source tree
 #   panel-check    panel lint and type-check (scripts/verify.sh, CI)
 #   panel-build    the static panel bundle
+#   base           Python, with rclone and ssh-keyscan for the backups
 #   deps           Python dependencies from uv.lock into /opt/venv (no dev tools)
 #   test           deps + dev tools + tests (scripts/verify.sh, CI)
 #   runtime        the published image: code, venv, panel, non-root user
@@ -22,9 +23,12 @@
 
 ARG NODE_IMAGE=node:26-alpine@sha256:0b36e8c136b94cd4fcf02188228e76c31ad5872eef3fec8cbd2eee500cfd9e80
 ARG PYTHON_IMAGE=python:3.14-slim@sha256:51dafde81dbdb6ebde285137a295cf18a47ca95234fe388a343719cb97305b3d
+ARG RCLONE_IMAGE=rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.9@sha256:8b940d3a9d65bed080436972241af2e21c84b5e8c9193f7014ed71479ee795ff
 
 FROM ${UV_IMAGE} AS uv
+
+FROM ${RCLONE_IMAGE} AS rclone
 
 
 # --- Panel -------------------------------------------------------------------
@@ -55,7 +59,15 @@ RUN npm run generate
 
 
 # --- Server ------------------------------------------------------------------
-FROM ${PYTHON_IMAGE} AS deps
+FROM ${PYTHON_IMAGE} AS base
+
+RUN apt-get update -qq \
+    && apt-get install -y -qq --no-install-recommends openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
+
+
+FROM base AS deps
 
 COPY --from=uv /uv /uvx /bin/
 
@@ -81,7 +93,7 @@ ENV PATH=/opt/venv/bin:$PATH \
 # The relay tests run a real SSH server and client, as the user below, who
 # therefore needs a shell.
 RUN apt-get update -qq \
-    && apt-get install -y -qq --no-install-recommends openssh-server openssh-client \
+    && apt-get install -y -qq --no-install-recommends openssh-server \
     && rm -rf /var/lib/apt/lists/*
 
 COPY app ./app
@@ -95,7 +107,7 @@ RUN groupadd --system app \
 USER app
 
 
-FROM ${PYTHON_IMAGE} AS runtime
+FROM base AS runtime
 
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \

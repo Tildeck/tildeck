@@ -3324,6 +3324,87 @@
   "backupNewer": "This backup comes from a newer version of Tildeck. Update Tildeck to restore it.",
   "backupWrongPassword": "That is not the master password of this backup.",
   "backupNotRestored": "Nothing was restored, because the vault could not be saved on this device. Check that there is free space and try again.",
+  "backupAutomatic": "Automatic backup",
+  "backupFileTitle": "Backup to a file",
+  "backupAddDestination": "Add a destination",
+  "backupNoDestinations": "No destinations yet.",
+  "backupLast": "Last backup: {moment}",
+  "@backupLast": {
+    "placeholders": {
+      "moment": {
+        "type": "String"
+      }
+    }
+  },
+  "backupNotYet": "No backup yet",
+  "backupsTurnedOff": "This server does not make backups.",
+  "backupOldStay": "Old backups could not be deleted there.",
+  "backupKeepLabel": "Backups to keep",
+  "backupKeeps": "{count, plural, =1{Keeps 1 backup} other{Keeps {count} backups}}",
+  "@backupKeeps": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "backupKeepInvalid": "A number from 1 to {most}",
+  "@backupKeepInvalid": {
+    "placeholders": {
+      "most": {
+        "type": "int"
+      }
+    }
+  },
+  "backupRemoveTitle": "Remove {place}?",
+  "@backupRemoveTitle": {
+    "placeholders": {
+      "place": {
+        "type": "String"
+      }
+    }
+  },
+  "backupRemoveBody": "No new backups go there. The ones that are there stay.",
+  "backupUnreachable": "The destination did not answer. Check its address and that it is running.",
+  "backupSignInRefused": "The destination refused the sign-in. Check the access details.",
+  "backupCertificateRefused": "The destination's security certificate is not valid.",
+  "backupHostKeyChanged": "The server's key changed. If that is expected, remove the destination and add it again.",
+  "backupFailed": "The destination did not take the backup. Check that the folder can be written to and has free space.",
+  "backupFileMissing": "This backup is no longer at the destination.",
+  "backupTooMany": "An account can have up to 5 destinations.",
+  "backupEncryption": "Encryption",
+  "backupEncryptionExplicit": "TLS",
+  "backupEncryptionImplicit": "TLS from the first byte",
+  "backupEncryptionNone": "None",
+  "backupAccessKey": "Access key ID",
+  "backupSecretKey": "Secret access key",
+  "backupBucket": "Bucket",
+  "backupAddressInvalid": "This address does not look right. Enter it without a user name or password.",
+  "backupRegion": "Region",
+  "backupPasswordInTheOpen": "The password goes there unencrypted. The backup itself is always encrypted.",
+  "backupTrust": "Trust",
+  "backupRestored": "{count, plural, =1{1 item restored} other{{count} items restored}}",
+  "@backupRestored": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "backupUnreadable": "{count, plural, =1{1 item in this backup could not be read.} other{{count} items in this backup could not be read.}}",
+  "@backupUnreadable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "backupNothingToRestore": "Everything in this backup is in the vault.",
+  "backupNeeded": "Needed by something you chose",
+  "backupDeletedSince": "Deleted since",
+  "backupChangedSince": "Changed since",
+  "backupProxies": "Proxies",
+  "backupFavoriteFolders": "Favorite folders",
   "folderLabel": "Folder",
   "autoReconnectLabel": "Reconnect when the connection drops",
   "autoReconnectHelp": "It goes on trying, at most every 30 seconds, until it is back or you cancel.",
