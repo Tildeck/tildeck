@@ -150,7 +150,7 @@ void main() {
     await type(tester, 'destinationUsername', 'id');
     await tester.ensureVisible(find.text('WebDAV'));
     await tap(tester, find.text('WebDAV'));
-    await type(tester, 'destinationAddress', 'https://me:word@s3.example.test');
+    await type(tester, 'destinationAddress', 'https://me@s3.example.test');
     await save(tester);
     expect(find.text(t.backupAddressInvalid), findsOneWidget);
     await type(tester, 'destinationAddress', 's3.example.test');

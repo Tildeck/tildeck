@@ -403,7 +403,7 @@ async def test_a_server_with_another_identity_is_refused(client, owner, tmp_path
         {"kind": "s3", "bucket": "vault"},
         {"kind": "sftp", "host": "-oProxyCommand=id", "port": 22},
         {"kind": "webdav", "url": "file:///etc"},
-        {"kind": "webdav", "url": "https://user:word@dav.example.test/files"},
+        {"kind": "webdav", "url": "https://user@dav.example.test/files"},
         {"kind": "webdav", "url": "https://dav.example.test/files?token=word"},
         {"kind": "webdav", "url": "https://dav.example.test", "folder": "a\nb"},
     ],
