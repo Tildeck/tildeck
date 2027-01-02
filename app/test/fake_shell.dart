@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dartssh2/dartssh2.dart';
+// ignore: implementation_imports
+import 'package:dartssh2/src/ssh_channel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -21,12 +24,60 @@ class SshLikeSession extends TerminalSession {
   SshLikeSession(super.target, {super.openSerial});
 
   String? folder;
+  SSHClient? commandsOn;
 
   @override
   bool get isSsh => true;
 
   @override
+  SSHClient? get client => commandsOn;
+
+  @override
   String? get reportedFolder => folder;
+}
+
+class FakeCommands extends Fake implements SSHClient {
+  FakeCommands(this.answer);
+
+  final String answer;
+  var ran = 0;
+
+  @override
+  Future<SSHSession> execute(
+    String command, {
+    SSHPtyConfig? pty,
+    SSHX11Config? x11,
+    Map<String, String>? environment,
+  }) async {
+    ran++;
+    return _Answered(answer);
+  }
+}
+
+class _Answered extends Fake implements SSHSession {
+  _Answered(this.answer);
+
+  final String answer;
+
+  @override
+  Stream<Uint8List> get stdout => Stream.value(utf8.encode(answer));
+
+  @override
+  Stream<Uint8List> get stderr => const Stream.empty();
+
+  @override
+  StreamSink<Uint8List> get stdin => StreamController<Uint8List>()..stream.listen((_) {});
+
+  @override
+  void write(Uint8List data) {}
+
+  @override
+  SSHChannel get channel => _Channel();
+}
+
+class _Channel extends Fake implements SSHChannel {
+  @override
+  void destroy() {}
 }
 
 class FakeShell {

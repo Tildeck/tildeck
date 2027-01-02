@@ -147,6 +147,7 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
   List<Suggestion> _suggestions = const [];
   String? _suggestedFor;
   int _marked = -1;
+  ({int line, int column})? _popupAt;
   int? _dismissedLine;
 
   Offset? _pointer;
@@ -706,7 +707,17 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
             words: session.wordSuggestions(typed, asksServer: !inLine),
             limit: _popsUp ? 8 : 6,
           );
+    if (_suggestions.isNotEmpty && _popupAt?.line != session.line.number) {
+      _popupAt = (line: session.line.number, column: session.terminal.buffer.cursorX);
+    }
   }
+
+  Widget _besideCommand(Widget bar) => _input.isReady
+      ? Align(alignment: Alignment.bottomCenter, child: bar)
+      : CustomSingleChildLayout(
+          delegate: ClearOfCommand(view: _view, terminal: session.terminal, scroll: _scroll, padding: _padding),
+          child: bar,
+        );
 
   Future<void> _accept(Suggestion suggestion) async {
     final snippet = suggestion.snippet;
@@ -997,7 +1008,23 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                                 suggestions: _suggestions,
                                 marked: _marked,
                                 onSuggestion: _accept,
+                                column: _popupAt!.column,
                                 inCorner: _input.isReady,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (!_popsUp && _suggestions.isNotEmpty)
+                        Positioned.fill(
+                          child: Directionality(
+                            textDirection: appDirection,
+                            child: _besideCommand(
+                              SuggestionBar(
+                                key: const ValueKey('suggestionBar'),
+                                suggestions: _suggestions,
+                                marked: _marked,
+                                showsKeys: _hardwareKeyboard,
+                                onSuggestion: _accept,
                               ),
                             ),
                           ),
@@ -1060,18 +1087,14 @@ class _TerminalPanelState extends State<TerminalPanel> with WidgetsBindingObserv
                     ],
                   ),
                 ),
-                if (username != null || passwords.isNotEmpty || (!_popsUp && _suggestions.isNotEmpty))
+                if (username != null || passwords.isNotEmpty)
                   Directionality(
                     textDirection: appDirection,
-                    child: SuggestionBar(
+                    child: SignInBar(
                       username: username,
                       onUsername: session.fillUsername,
                       passwords: passwords,
-                      suggestions: _popsUp ? const [] : _suggestions,
-                      marked: _marked,
-                      showsKeys: _hardwareKeyboard,
                       onPassword: session.fillPassword,
-                      onSuggestion: _accept,
                     ),
                   ),
                 if (_input.isShown)
