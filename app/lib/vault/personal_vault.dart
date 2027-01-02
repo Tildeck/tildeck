@@ -548,6 +548,8 @@ class PersonalVault extends Vault {
     (record) => !record.deleted && record.sealed != null && _entries[record.id] is! EntryOfOneAccount,
   );
 
+  VaultEntry? openBackedUp(StoredRecord record) => _opened(record);
+
   @override
   PersonalVault get personal => this;
 

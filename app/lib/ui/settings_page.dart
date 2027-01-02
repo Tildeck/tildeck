@@ -25,6 +25,7 @@ import 'file_settings.dart';
 import 'grouped_list.dart';
 import 'large_title_bar.dart';
 import 'password_pages.dart';
+import 'server_backups.dart';
 import 'shortcut_settings.dart';
 import 'teams_page.dart';
 import 'terminal_settings.dart';
@@ -221,7 +222,10 @@ class SettingsPageState extends State<SettingsPage> {
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
             padding: EdgeInsets.fromLTRB(24, 8, 24, 32 + MediaQuery.paddingOf(context).bottom),
-            children: [BackupPanel(vault: widget.vault)],
+            children: [
+              if (widget.sync.vault.account != null) ServerBackups(services: widget.sync),
+              BackupPanel(vault: widget.vault),
+            ],
           ),
         ),
       ),

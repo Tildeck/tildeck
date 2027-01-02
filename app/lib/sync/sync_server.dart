@@ -142,6 +142,7 @@ class SyncServer {
   api.SyncApi get _sync => api.SyncApi(_client);
   api.RelayApi get _relay => api.RelayApi(_client);
   api.TeamsApi get _teams => api.TeamsApi(_client);
+  api.BackupApi get _backup => api.BackupApi(_client);
   api.SharedVaultsApi get _sharedVaults => api.SharedVaultsApi(_client);
 
   static String _bearer(String token) => 'Bearer $token';
@@ -349,6 +350,65 @@ class SyncServer {
 
   Future<void> removeRelay(String token, String agentId) =>
       _call(() => _relay.removeRelayAgent(agentId, tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  Future<api.BackupOverview> backups(String token) =>
+      _call(() => _backup.listBackupDestinations(tildeckProtocol: kProtocolVersion, authorization: _bearer(token)));
+
+  Future<api.HostKeyView> backupHostKey(String token, String host, int port) => _call(
+    () => _backup.readBackupHostKey(
+      api.HostKeyRequest(host: host, port: port),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<void> addBackupDestination(
+    String token, {
+    required List<int> authKey,
+    required String? totpCode,
+    required api.DestinationOptions options,
+    required int keep,
+  }) => _call(
+    () => _backup.addBackupDestination(
+      api.NewBackupDestination(authKey: b64(authKey), totpCode: totpCode, options: options, keep: keep),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<void> keepBackups(String token, String destinationId, int keep) => _call(
+    () => _backup.changeBackupDestination(
+      destinationId,
+      api.BackupDestinationChange(keep: keep),
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<void> removeBackupDestination(String token, String destinationId) => _call(
+    () => _backup.removeBackupDestination(
+      destinationId,
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    ),
+  );
+
+  Future<List<api.BackupFileView>> backupFiles(String token, String destinationId) => _call(
+    () => _backup.listBackupFiles(destinationId, tildeckProtocol: kProtocolVersion, authorization: _bearer(token)),
+  );
+
+  Future<Uint8List> backupFile(String token, String destinationId, String fileId) => _call(() async {
+    final answer = await _backup.downloadBackupFileWithHttpInfo(
+      destinationId,
+      fileId,
+      tildeckProtocol: kProtocolVersion,
+      authorization: _bearer(token),
+    );
+    if (answer.statusCode >= 400) {
+      throw api.ApiException(answer.statusCode, utf8.decode(answer.bodyBytes, allowMalformed: true));
+    }
+    return answer.bodyBytes;
+  });
 
   Future<api.MemberKeysView> publishMemberKeys(String token, PublicMemberKeys keys) => _call(
     () => _teams.publishMemberKeys(

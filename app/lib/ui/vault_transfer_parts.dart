@@ -128,8 +128,12 @@ String entryNameOf(VaultEntry entry) => switch (entry) {
   ProxyEntry(:final name) ||
   RelayEntry(:final name) ||
   SnippetEntry(:final name) ||
+  SnippetFolderEntry(:final name) ||
+  WorkspaceEntry(:final name) ||
   PortForwardEntry(:final name) ||
   DatabaseEntry(database: final name) => name,
+  KnownHostEntry(:final address, :final port) => '$address:$port',
+  FavoriteFolderEntry(:final path) => path,
   CloudLinkEntry(:final provider) => provider.title,
   UnknownEntry(data: {'name': final String name}) => name,
   _ => entry.type,

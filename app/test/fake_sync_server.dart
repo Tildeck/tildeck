@@ -121,6 +121,68 @@ class FakeSyncServer {
     return null;
   }
 
+  bool? makesBackups = true;
+  final destinations = <Map<String, Object?>>[];
+  final backupFiles = <String, String>{};
+  final hostKey = (host_key: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5', fingerprint: 'SHA256:b64fingerprint');
+  Map<String, dynamic>? lastDestination;
+  String? refusesDestination;
+
+  Map<String, Object?> addDestination(String id, String place, {String? error, bool backedUp = true}) {
+    final destination = {
+      'id': id,
+      'kind': 'sftp',
+      'place': place,
+      'keep': 30,
+      'created_at': '2027-01-01T09:00:00Z',
+      'backed_up_at': backedUp ? '2027-01-02T09:00:00Z' : null,
+      'error': error,
+      'cleaning_failed': false,
+    };
+    destinations.add(destination);
+    return destination;
+  }
+
+  http.Response? _backups(String method, String path, Map<String, dynamic> body) {
+    if (!path.startsWith('/api/backup/')) return null;
+    final makes = makesBackups;
+    if (makes == null) return http.Response('{"detail":"Not Found"}', 404);
+    if (path == '/api/backup/host-key') {
+      return _json({'host_key': hostKey.host_key, 'fingerprint': hostKey.fingerprint});
+    }
+    final parts = path.split('/');
+    if (parts.length == 4) {
+      if (method == 'GET') return _json({'enabled': makes, 'destinations': destinations});
+      if (_owner(body) case final refused?) return refused;
+      if (refusesDestination case final code?) return _error(502, code);
+      lastDestination = body;
+      return http.Response(
+        jsonEncode(addDestination('d${destinations.length + 1}', 'sftp.example.test', backedUp: false)),
+        201,
+        headers: {'content-type': 'application/json'},
+      );
+    }
+    final destination = destinations.firstWhere((one) => one['id'] == parts[4]);
+    if (method == 'DELETE') {
+      destinations.remove(destination);
+      return http.Response('', 204);
+    }
+    if (method == 'PATCH') {
+      destination['keep'] = body['keep'];
+      return http.Response('', 204);
+    }
+    if (parts.length == 6) {
+      return _json([
+        for (final MapEntry(key: id, value: text) in backupFiles.entries)
+          {'id': id, 'created_at': '2027-01-02T09:00:00Z', 'size': text.length},
+      ]);
+    }
+    return switch (backupFiles[parts.last]) {
+      final text? => http.Response(text, 200, headers: {'content-type': 'application/octet-stream'}),
+      _ => _error(404, 'backup_file_missing'),
+    };
+  }
+
   void expireToken(String deviceId) => tokens.remove(devices[deviceId]!['token']);
 
   void confirmEmail() {
@@ -229,6 +291,7 @@ class FakeSyncServer {
     }
 
     if (_relays(request.method, path, body) case final answer?) return answer;
+    if (_backups(request.method, path, body) case final answer?) return answer;
 
     if (teams?.answer(accountId, request, body) case final answer?) return answer;
     if (request.method == 'GET' && path == '/api/account') {

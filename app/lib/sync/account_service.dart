@@ -462,6 +462,46 @@ class AccountService {
 
   Future<void> cancelEmailChange() => _asOwner(null, (server, account) => server.cancelEmailChange(account.token));
 
+  Future<api.BackupOverview> backups() => _asOwner(null, (server, account) => server.backups(account.token));
+
+  Future<api.HostKeyView> backupHostKey(String host, int port) =>
+      _asOwner(null, (server, account) => server.backupHostKey(account.token, host, port));
+
+  Future<void> addBackupDestination({
+    required String password,
+    required api.DestinationOptions options,
+    required int keep,
+    String? totpCode,
+  }) async {
+    final keys = await _provenKeys(password);
+    try {
+      await _asOwner(
+        totpCode,
+        (server, account) => server.addBackupDestination(
+          account.token,
+          authKey: keys.authKey.extractBytes(),
+          totpCode: totpCode,
+          options: options,
+          keep: keep,
+        ),
+      );
+    } finally {
+      keys.dispose();
+    }
+  }
+
+  Future<void> keepBackups(String destinationId, int keep) =>
+      _asOwner(null, (server, account) => server.keepBackups(account.token, destinationId, keep));
+
+  Future<void> removeBackupDestination(String destinationId) =>
+      _asOwner(null, (server, account) => server.removeBackupDestination(account.token, destinationId));
+
+  Future<List<api.BackupFileView>> backupFiles(String destinationId) =>
+      _asOwner(null, (server, account) => server.backupFiles(account.token, destinationId));
+
+  Future<Uint8List> backupFile(String destinationId, String fileId) =>
+      _asOwner(null, (server, account) => server.backupFile(account.token, destinationId, fileId));
+
   Future<DateTime?> deleteAccount({required String password, required int shownDays, String? totpCode}) async {
     final account = vault.account!;
     final keys = await _provenKeys(password);

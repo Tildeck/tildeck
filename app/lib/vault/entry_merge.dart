@@ -34,7 +34,7 @@ class _Joining {
   late final _theirLinks = {for (final link in theirs.whereType<CloudLinkEntry>()) link.id: link};
   late final _theirSettings = _settingsByGroup(theirs);
   late final _theirGroups = groupPathsOf(theirs);
-  late final _theirContent = {for (final e in theirs) e.id: _content(e)};
+  late final _theirContent = {for (final e in theirs) e.id: contentOf(e)};
   late final _theirIdByContent = {for (final MapEntry(key: id, value: content) in _theirContent.entries) content: id};
   late final _theirIdByPlace = {
     for (final e in theirs) ?_place(e is GroupEntry ? GroupEntry(id: e.id, name: e.name) : e): e.id,
@@ -57,7 +57,7 @@ class _Joining {
       taken: groupPathsOf(mine.followedBy(theirs)),
     );
     return EntryMerge(
-      [for (final e in add) _referringTo(regrouped(e, names), _ids)],
+      [for (final e in add) referringTo(regrouped(e, names), _ids)],
       mine.length - add.length,
       {
         for (final MapEntry(key: before, value: now) in _ids.entries)
@@ -105,7 +105,7 @@ class _Joining {
     if (_groupsAbove(entry).any(_standsBesideTheirs)) return null;
     if (entry is GroupEntry && entry.isOnlyAName && _standsBesideTheirs(canonicalGroup(entry.name))) return null;
     if (_theirIdByPlace[_place(entry)] case final id?) return id;
-    final content = _content(entry, _settledId);
+    final content = contentOf(entry, _settledId);
     return _theirContent[entry.id] == content ? entry.id : _theirIdByContent[content];
   }
 
@@ -180,7 +180,7 @@ String? _place(VaultEntry entry) => switch (entry) {
   _ => null,
 };
 
-String _content(VaultEntry entry, [String Function(String id)? idThere]) {
+String contentOf(VaultEntry entry, [String Function(String id)? idThere]) {
   final data = {...entry.newerFields, ...entry.dataJson()};
   switch (entry) {
     case HostEntry():
@@ -207,7 +207,7 @@ Map<String, dynamic> _withIds(Map<String, Object?> data, String Function(String 
     jsonDecode(jsonEncode(data), reviver: (_, value) => value is String ? idThere(value) : value)
         as Map<String, dynamic>;
 
-VaultEntry _referringTo(VaultEntry entry, Map<String, String> ids) => VaultEntry.fromJson(
+VaultEntry referringTo(VaultEntry entry, Map<String, String> ids) => VaultEntry.fromJson(
   ids[entry.id] ?? entry.id,
   entry.type,
   _withIds({...entry.newerFields, ...entry.dataJson()}, (id) => ids[id] ?? id),
