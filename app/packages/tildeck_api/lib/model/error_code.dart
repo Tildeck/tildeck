@@ -64,6 +64,15 @@ enum ErrorCode {
   sharedVaultNotFound._(r'shared_vault_not_found'),
   sharedVaultChanged._(r'shared_vault_changed'),
   sharedVaultFull._(r'shared_vault_full'),
+  backupsDisabled._(r'backups_disabled'),
+  backupTooManyDestinations._(r'backup_too_many_destinations'),
+  backupDestinationNotFound._(r'backup_destination_not_found'),
+  backupFileMissing._(r'backup_file_missing'),
+  backupUnreachable._(r'backup_unreachable'),
+  backupSignInRefused._(r'backup_sign_in_refused'),
+  backupCertificateRefused._(r'backup_certificate_refused'),
+  backupHostKeyChanged._(r'backup_host_key_changed'),
+  backupFailed._(r'backup_failed'),
   setupNotNeeded._(r'setup_not_needed'),
   invalidSetupToken._(r'invalid_setup_token'),
   invalidTotp._(r'invalid_totp'),
@@ -182,6 +191,15 @@ class ErrorCodeTypeTransformer {
         case r'shared_vault_not_found': return ErrorCode.sharedVaultNotFound;
         case r'shared_vault_changed': return ErrorCode.sharedVaultChanged;
         case r'shared_vault_full': return ErrorCode.sharedVaultFull;
+        case r'backups_disabled': return ErrorCode.backupsDisabled;
+        case r'backup_too_many_destinations': return ErrorCode.backupTooManyDestinations;
+        case r'backup_destination_not_found': return ErrorCode.backupDestinationNotFound;
+        case r'backup_file_missing': return ErrorCode.backupFileMissing;
+        case r'backup_unreachable': return ErrorCode.backupUnreachable;
+        case r'backup_sign_in_refused': return ErrorCode.backupSignInRefused;
+        case r'backup_certificate_refused': return ErrorCode.backupCertificateRefused;
+        case r'backup_host_key_changed': return ErrorCode.backupHostKeyChanged;
+        case r'backup_failed': return ErrorCode.backupFailed;
         case r'setup_not_needed': return ErrorCode.setupNotNeeded;
         case r'invalid_setup_token': return ErrorCode.invalidSetupToken;
         case r'invalid_totp': return ErrorCode.invalidTotp;

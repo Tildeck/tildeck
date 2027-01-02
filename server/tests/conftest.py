@@ -68,6 +68,7 @@ for _var in (
     "TIME_ZONE",
     "RELAY_AGENTS",
     "TEAMS",
+    "BACKUPS",
 ):
     os.environ.pop(_var, None)
 

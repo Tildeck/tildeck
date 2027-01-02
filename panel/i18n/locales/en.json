@@ -252,6 +252,10 @@
         "label": "Teams",
         "help": "Whether users may create teams and share hosts, keys, and snippets with each other through this server. Turning it off stops the sync of shared vaults and deletes nothing."
       },
+      "backups": {
+        "label": "Vault backups",
+        "help": "Whether this server backs up users' vaults to destinations they set, such as S3 or SFTP. Turning it off stops the backups and deletes nothing."
+      },
       "smtp_host": {
         "label": "SMTP server",
         "help": "The host name of the mail server."
@@ -327,6 +331,10 @@
         "off": "Off",
         "on": "On"
       },
+      "backups": {
+        "off": "Off",
+        "on": "On"
+      },
       "require_totp": {
         "off": "Each user decides",
         "on": "Required for everyone"
@@ -379,6 +387,8 @@
       "other_devices_revoked": "Other devices signed out",
       "relay_agent_added": "Relay agent added",
       "relay_agent_removed": "Relay agent removed",
+      "backup_destination_added": "Backup destination added",
+      "backup_destination_removed": "Backup destination removed",
       "relay_connected": "Connected through a relay agent",
       "relay_refused": "Relay agent refused an address",
       "team_created": "Team created",
