@@ -191,14 +191,16 @@ class PersonalVault extends Vault {
 
   Iterable<ReaderKnownHostEntry> get readerKnownHosts => _of<ReaderKnownHostEntry>();
 
-  KeyEntry? ownKeyFor(SharedVault shared, String hostId) => entry<KeyEntry>(_choiceFor(shared, hostId)?.keyId);
+  KeyEntry? ownKeyFor(SharedVault shared, String hostId) => entry<KeyEntry>(ownKeyChoiceFor(shared, hostId)?.keyId);
 
-  OwnKeyForSharedHostEntry? _choiceFor(SharedVault shared, String hostId) => _of<OwnKeyForSharedHostEntry>()
-      .where((choice) => choice.vault == shared.vaultId && choice.hostId == hostId)
+  OwnKeyForSharedHostEntry? ownKeyChoiceFor(SharedVault shared, String hostId) => _of<OwnKeyForSharedHostEntry>()
+      .where(
+        (choice) => choice.ownAccount == shared.account && choice.vault == shared.vaultId && choice.hostId == hostId,
+      )
       .firstOrNull;
 
   Future<void> rememberOwnKey(SharedVault shared, String hostId, String? keyId) async {
-    final choice = _choiceFor(shared, hostId);
+    final choice = ownKeyChoiceFor(shared, hostId);
     if (choice?.keyId == keyId) return;
     await putAll(
       [

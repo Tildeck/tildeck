@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/database/database_kind.dart';
 import 'package:tildeck/settings/device_settings.dart';
+import 'package:tildeck/ssh/known_hosts.dart' show KnownHost;
 import 'package:tildeck/ssh/port_forwarding.dart';
 import 'package:tildeck/teams/team_event.dart';
 import 'package:tildeck/teams/teams.dart';
@@ -15,6 +16,7 @@ import 'hosts_support.dart';
 import 'shared_vault_ui_support.dart';
 import 'teams_support.dart';
 import 'test_secrets.dart';
+import 'waits.dart';
 
 void main() {
   Future<void> showRules(WidgetTester tester, PersonalVault vault) async {
@@ -102,6 +104,53 @@ void main() {
     await tester.runAsync(dana.sync);
     expect(dana.shared.everything.whereType<DatabaseEntry>(), isEmpty);
     expect(dana.vault.databasesOn('web'), hasLength(1));
+  });
+
+  testWidgets('the own sign-in details of the user are copied, and undo takes them out too', (tester) async {
+    final web = sampleHost('web').copyWith(ownSignIn: () => true);
+    final dana = await tester.withSharedVault([web]);
+    final from = dana.shared;
+    final own = OwnSignInForSharedHostEntry(
+      id: 'own',
+      ownAccount: from.account,
+      vault: from.vaultId,
+      hostId: 'web',
+      username: 'dana',
+      password: testSecret(),
+      serverKey: const KnownHost(type: 'ssh-ed25519', fingerprint: 'SHA256:server'),
+    );
+    await tester.runAsync(() async {
+      await dana.vault.put(own);
+      await dana.teams.createSharedVault(dana.team.id, 'Customers');
+    });
+    final customers = dana.vault.sharedVaults.singleWhere((vault) => vault.name == 'Customers');
+    late BuildContext context;
+    await tester.pumpWidget(
+      localized(
+        Scaffold(
+          body: Builder(
+            builder: (inner) {
+              context = inner;
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    copyToVaultWithDialog(context, from, [web]).ignore();
+    await tester.pumpAndSettle();
+    await tester.choose('chooseVault', 'Customers');
+    await tester.tapKey('confirmCopy');
+    await tester.until(() => customers.hosts.isNotEmpty, 'the copy');
+    await tester.saved();
+    final details = dana.vault.ownSignInFor(customers, customers.hosts.single.id)!;
+    expect((details.password == own.password, details.serverKey!.fingerprint), (true, 'SHA256:server'));
+    await tester.tap(find.text('Undo'));
+    await tester.saved();
+    await tester.until(() => dana.vault.ownSignInFor(customers, details.hostId) == null, 'the undo');
+    expect(customers.hosts, isEmpty);
+    expect(dana.vault.everything.whereType<OwnSignInForSharedHostEntry>().single.id, 'own');
+    await tester.closeWorldOf(dana);
   });
 
   testWidgets('a key comes along only while its private key is ticked', (tester) async {

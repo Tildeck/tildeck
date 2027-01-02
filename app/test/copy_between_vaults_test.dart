@@ -49,7 +49,7 @@ void main() {
 
   Future<Vault> copied(Vault from, List<VaultEntry> entries, {Set<EntrySecret>? ticked}) async {
     final plan = CopyPlan.of(from, entries);
-    final copies = plan.copiesFor(target, ticked ?? plan.secrets.toSet());
+    final copies = plan.copiesInto(target, ticked ?? plan.secrets.toSet()).entries;
     expect(copies.map((copy) => from.entry<VaultEntry>(copy.id)), everyElement(isNull));
     await target.putAll(copies);
     return target;
@@ -199,7 +199,7 @@ void main() {
     test('of a key by itself decide whether anything is copied', () {
       final plan = CopyPlan.of(from, [key]);
       expect(plan.copiesSomething(const {}), isFalse);
-      expect(plan.copiesFor(target, const {}), isEmpty);
+      expect(plan.copiesInto(target, const {}).entries, isEmpty);
       expect(plan.copiesSomething({_privateKey(key)}), isTrue);
     });
   });
@@ -339,7 +339,7 @@ void main() {
       },
     );
     expect(plan.secrets, isEmpty);
-    final copies = plan.copiesFor(target, const {});
+    final copies = plan.copiesInto(target, const {}).entries;
     expect(copies.every(SharedVault.canHold), isTrue);
     await target.putAll(copies);
     expect(target.hosts, hasLength(2));
@@ -374,6 +374,27 @@ void main() {
     expect(byName['database']!.hostId, target.hosts.single.id);
     expect((byName['database']!.summary, byName['database']!.autoStart), (rule.summary, false));
     expect(target.entry<HostEntry>(byName['lost']!.hostId), isNull);
+  });
+
+  test('a host brings the port forwarding rules on it, and not those of its jump host', () async {
+    PortForwardEntry rule(String hostId) => PortForwardEntry(
+      id: 'rule-$hostId',
+      name: 'rule of $hostId',
+      hostId: hostId,
+      bindPort: 1080,
+      kind: ForwardKind.dynamic,
+      autoStart: true,
+    );
+    final gate = _host('gate'), web = _host('web', jumpHostId: 'gate'), other = _host('other');
+    final from = await newVault([
+      gate,
+      web,
+      other,
+      for (final host in [gate, web, other]) rule(host.id),
+    ]);
+    await copied(from, [web]);
+    final copy = target.forwards.single;
+    expect((copy.name, copy.hostId, copy.autoStart), ('rule of web', copyOf(web).id, false));
   });
 
   test('a snippet keeps its folder by name, and as hosts only those copied with it', () async {

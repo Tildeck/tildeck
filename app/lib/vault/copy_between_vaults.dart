@@ -4,6 +4,7 @@ import 'groups.dart';
 import 'host_folders.dart';
 import 'host_settings.dart';
 import 'models.dart';
+import 'own_details_along.dart';
 import 'take_back.dart';
 import 'vault.dart';
 
@@ -18,7 +19,14 @@ typedef PlacedCopies = ({
   Map<String, String> ids,
   List<VaultEntry> reused,
   List<String> deletedIds,
+  List<VaultEntry> ownDetails,
 });
+
+List<VaultEntry> entriesOn(Vault vault, String hostId) => [
+  for (final forward in vault.forwards)
+    if (forward.hostId == hostId) forward,
+  ...vault.databasesOn(hostId),
+];
 
 class CopyPlan {
   CopyPlan.of(this.from, Iterable<VaultEntry> chosen, {this.folder})
@@ -28,7 +36,7 @@ class CopyPlan {
     if (!from.takesChanges) return;
     entries.forEach(_take);
     for (final host in entries.whereType<HostEntry>()) {
-      from.databasesOn(host.id).forEach(_take);
+      entriesOn(from, host.id).forEach(_take);
     }
   }
 
@@ -62,8 +70,6 @@ class CopyPlan {
   bool copiesSomething(Set<EntrySecret> ticked) => _copied(ticked).isNotEmpty;
 
   Set<String> copiedIds(Set<EntrySecret> ticked) => {for (final entry in _copied(ticked)) entry.id};
-
-  List<VaultEntry> copiesFor(Vault target, Set<EntrySecret> ticked) => copiesInto(target, ticked).entries;
 
   PlacedCopies copiesInto(
     Vault target,
@@ -100,6 +106,7 @@ class CopyPlan {
       if (target is! SharedVault && (entry is HostEntry || entry is GroupEntry)) 'own_sign_in': null,
       ..._changesOf(entry, ids, (kind, value) => ticked.contains((entryId: entry.id, kind: kind)) ? value : null),
       if (clouds.origins[entry.id] case final origin?) 'cloud': origin.toJson(),
+      if (entry is HostEntry) ...?ownDetailsAsTheHosts(from, target, entry.id),
     });
     final reused = <String, VaultEntry>{};
     if (reusesSame) {
@@ -128,6 +135,10 @@ class CopyPlan {
       ids: ids,
       reused: [...reused.values, ...mergedInto.values],
       deletedIds: clouds.deletedIds,
+      ownDetails: [
+        if (target is SharedVault)
+          for (final host in copied.whereType<HostEntry>()) ?ownDetailsIn(target, from, host.id, copyId: ids[host.id]!),
+      ],
     );
   }
 
@@ -155,7 +166,13 @@ class CopyPlan {
     final placed = folder?.placed(entry, flattened: () => _withoutGroup(from, entry)) ?? _withoutGroup(from, entry);
     final inherited = folder != null && placed.proxyId == null ? ProxyChoice.of(from, entry) : const ProxyChoice();
     final losesItsProxy = inherited.relay != null || inherited.broken;
-    final host = losesItsProxy ? placed.changedBy({'no_proxy': true}) as HostEntry : placed;
+    final bringsOwnDetails = folder != null && ownDetailsAsTheHosts(from, folder!.target, entry.id) != null;
+    final host =
+        placed.changedBy({
+              if (losesItsProxy) 'no_proxy': true,
+              if (bringsOwnDetails) ...{'identity_id': null, 'key_id': null, 'password': null},
+            })
+            as HostEntry;
     _taken[host.id] = host;
     referencesOf(host).forEach(_takeById);
     final proxy = from.entry<VaultEntry>(host.proxyId);

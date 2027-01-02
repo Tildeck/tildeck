@@ -50,7 +50,7 @@ void main() {
     expect(find.text('Deleted, and not moved'), findsOneWidget);
   });
 
-  testWidgets('the own sign-in details that are deleted are named', (tester) async {
+  testWidgets('a user name alone is not moved to the personal vault, and the host is named', (tester) async {
     final web = sampleHost('web').copyWith(ownSignIn: () => true);
     final dana = await tester.withSharedVault([web]);
     final own = OwnSignInForSharedHostEntry(

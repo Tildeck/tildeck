@@ -309,7 +309,7 @@ void main() {
     await share(TeamRole.editor);
     await refresherOf(dana).refresh(dana.shared.cloudLinks.single);
     final plan = CopyPlan.of(dana.shared, dana.shared.hosts);
-    final copies = plan.copiesFor(dana.vault, {...plan.secrets});
+    final copies = plan.copiesInto(dana.vault, {...plan.secrets}).entries;
     expect(copies.map((entry) => entry.type), [HostEntry.recordType]);
     expect((copies.single as HostEntry).cloud, isNull);
     expect(plan.leftOut.single.entry, isA<CloudLinkEntry>());
