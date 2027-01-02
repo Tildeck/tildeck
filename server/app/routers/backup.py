@@ -300,9 +300,9 @@ async def download_file(
     await session.commit()
     sent = _sent(options, name)
     try:
-        first = await anext(sent, None)
-        if first is None:
+        if name not in await destinations.existing(options, {name: size}, seconds=CHECK_SECONDS):
             raise DestinationFailed(ErrorCode.backup_file_missing)
+        first = await anext(sent)
     except DestinationFailed as failure:
         if failure.code is not ErrorCode.backup_file_missing:
             raise ApiError(502, failure.code) from None

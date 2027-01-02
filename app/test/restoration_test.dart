@@ -174,10 +174,22 @@ void main() {
     const snippet = SnippetEntry(id: 's', name: 'Update', command: 'apt update', targets: ['h']);
     await vault.putAll([host('h'), snippet]);
     final backup = readOwnBackup(vault, bytes()).entries;
-    await vault.put(snippet.copyWith(targets: []));
-    expect(offered(compare(backup)), {'s': false});
-    await restore(compare(backup), {'s'});
+    await vault.putAll([snippet.copyWith(targets: [])], deleting: ['h']);
+    expect(offered(compare(backup)), {'s': false, 'h': true});
+    expect(await restore(compare(backup), {'s'}), 2);
     expect(vault.snippets.single.targets, ['h']);
+    expect(vault.hosts.single.id, 'h');
+  });
+
+  test('a snippet made since for other hosts is not taken for the deleted one', () async {
+    SnippetEntry snippet(String id, String target) =>
+        SnippetEntry(id: id, name: 'Update', command: 'apt update', targets: [target]);
+    await vault.putAll([host('h'), host('other'), snippet('old', 'h')]);
+    final backup = readOwnBackup(vault, bytes()).entries;
+    await vault.putAll([snippet('new', 'other')], deleting: ['old']);
+    expect(offered(compare(backup)), {'old': true});
+    await restore(compare(backup), {'old'});
+    expect({for (final entry in vault.snippets) entry.id: entry.targets.single}, {'old': 'h', 'new': 'other'});
   });
 
   test('an entry that cannot be read here comes back only when it is chosen, and a newer one never', () async {

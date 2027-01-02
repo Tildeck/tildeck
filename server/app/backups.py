@@ -366,7 +366,7 @@ async def _alert(mailer: Mailer, destination_id: str) -> None:
             return
         destination, account = current
         waiting_since = destination.waiting_since
-        if waiting_since is None:
+        if waiting_since is None or waiting_since > clock.now() - ALERT_AFTER:
             return
         place = options_of(destination).place
         if not await notify(

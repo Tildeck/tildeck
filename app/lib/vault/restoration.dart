@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show listEquals;
 
 import 'copy_between_vaults.dart' show referencesOf;
@@ -6,18 +8,20 @@ import 'host_folders.dart';
 import 'models.dart';
 import 'vault.dart';
 
+typedef PlaceHere = ({VaultEntry? entry, bool isTaken});
+
 class RestoreItem {
-  const RestoreItem(this.entries, {required this.here, required this.isDeleted});
+  const RestoreItem(this.entries, this.here);
 
   final List<VaultEntry> entries;
-  final List<VaultEntry?> here;
-  final bool isDeleted;
+  final List<PlaceHere> here;
 
   VaultEntry get entry => entries.first;
   String get id => entry.id;
   bool get isSettings => _isSetting(entry);
+  bool get isDeleted => !isSettings && !here.single.isTaken;
 
-  bool changesSameAs(RestoreItem other) => isDeleted == other.isDeleted && listEquals(here, other.here);
+  bool changesSameAs(RestoreItem other) => listEquals(here, other.here);
 }
 
 bool _isSetting(VaultEntry entry) => entry is PreferencesEntry || entry is AppSettingEntry;
@@ -33,11 +37,11 @@ class Restoration {
       if (_isSetting(entry)) {
         settings.add(entry);
       } else {
-        items.add(RestoreItem([entry], here: [here], isDeleted: !_isHere(entry.id)));
+        items.add(RestoreItem([entry], [_placeHere(entry)]));
       }
     }
     if (settings.isNotEmpty) {
-      items.add(RestoreItem(settings, here: settings.map(_entryHere).toList(), isDeleted: false));
+      items.add(RestoreItem(settings, settings.map(_placeHere).toList()));
     }
   }
 
@@ -61,7 +65,7 @@ class Restoration {
   void _matchContents() {
     final ids = <String, String>{};
     for (final entry in vault.everything) {
-      if (!_backup.containsKey(entry.id)) ids.putIfAbsent(contentOf(entry), () => entry.id);
+      if (!_backup.containsKey(entry.id)) ids.putIfAbsent(_contentOf(entry), () => entry.id);
     }
     final missing = [
       for (final entry in _backup.values)
@@ -71,7 +75,7 @@ class Restoration {
     do {
       before = missing.length;
       missing.removeWhere((entry) {
-        final id = ids[contentOf(entry, _idOf)];
+        final id = ids[_contentOf(entry, _idOf)];
         if (id != null) _idHere[entry.id] = id;
         return id != null;
       });
@@ -99,6 +103,8 @@ class Restoration {
 
   String _idOf(String id) => _idHere[id] ?? id;
 
+  PlaceHere _placeHere(VaultEntry entry) => (entry: _entryHere(entry), isTaken: _isHere(entry.id));
+
   VaultEntry? _entryHere(VaultEntry entry) => vault.entry<VaultEntry>(_idOf(entry.id));
 
   bool _isHere(String id) => vault.entry<VaultEntry>(_idOf(id)) != null || vault.damaged.contains(_idOf(id));
@@ -107,14 +113,10 @@ class Restoration {
       vault.entry<T>(_idOf(id)) != null || _backup[id] is T && !_isHere(id);
 
   bool _isSame(VaultEntry here, VaultEntry entry) {
-    if (here is SnippetEntry && entry is SnippetEntry && !_haveSameTargets(here, entry)) return false;
     final told = here is HostEntry && entry is HostEntry ? entry.changedBy({'os': here.os?.name}) : entry;
-    final content = contentOf(here);
-    return content == contentOf(told) || content == contentOf(told, _idOf);
+    final content = _contentOf(here);
+    return content == _contentOf(told) || content == _contentOf(told, _idOf);
   }
-
-  bool _haveSameTargets(SnippetEntry here, SnippetEntry entry) =>
-      listEquals(here.targets, entry.targets) || listEquals(here.targets, entry.targets.map(_idOf).toList());
 
   bool _isOffered(VaultEntry entry) => switch (entry) {
     UnknownEntry() ||
@@ -137,7 +139,10 @@ class Restoration {
     ...switch (entry) {
       HostEntry(:final group) => _groupsOf(group),
       GroupEntry(:final name) => _groupsOf(name),
-      SnippetEntry(:final folder) => _backup.values.whereType<SnippetFolderEntry>().where((f) => f.name == folder),
+      SnippetEntry(:final folder, :final targets) => [
+        ..._backup.values.whereType<SnippetFolderEntry>().where((f) => f.name == folder),
+        for (final id in targets) ?_backup[id],
+      ],
       WorkspaceEntry(:final hostIds) => [for (final id in hostIds) ?_backup[id]],
       CloudLinkEntry(:final groupId) => [?_backup[groupId]],
       _ => const [],
@@ -163,3 +168,8 @@ String? _place(VaultEntry entry) => switch (entry) {
   KnownHostEntry(:final host, :final port) => '${KnownHostEntry.recordType} ${host.toLowerCase()}:$port',
   _ => null,
 };
+
+String _contentOf(VaultEntry entry, [String Function(String id)? idHere]) => jsonEncode([
+  contentOf(entry, idHere),
+  if (entry is SnippetEntry) idHere == null ? entry.targets : entry.targets.map(idHere).toList(),
+]);

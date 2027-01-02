@@ -15,12 +15,12 @@ Kind = Literal["s3", "sftp", "ftp", "webdav"]
 STOP_SECONDS = 5
 KEYSCAN_SECONDS = 10
 UNKNOWN_SIZE = -1
+NO_FOLDER_EXIT_CODE = 3
 CHUNK_BYTES = 256 * 1024
 FLAGS = ("--retries", "1", "--low-level-retries", "3", "--contimeout", "15s", "--timeout", "60s")
 HOST_KEY_TYPES = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa")
 HOST = r"^[A-Za-z0-9._:%][A-Za-z0-9._:%-]{0,252}$"
 URL = r"^https?://[^\s/?#@]+(/[^\s?#]*)?$"
-NOT_FOUND_EXIT_CODES = (3, 4)
 
 _SIGNS = (
     (ErrorCode.backup_host_key_changed, ("host key mismatch",)),
@@ -203,12 +203,12 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
         await process.wait()
 
 
-def _failure(errors: bytes) -> DestinationFailed:
+def _failure(errors: bytes, otherwise: ErrorCode = ErrorCode.backup_failed) -> DestinationFailed:
     text = errors.decode(errors="replace").lower()
     for code, signs in _SIGNS:
         if any(sign in text for sign in signs):
             return DestinationFailed(code)
-    return DestinationFailed(ErrorCode.backup_failed)
+    return DestinationFailed(otherwise)
 
 
 async def _feed(process: asyncio.subprocess.Process, pieces: AsyncIterable[bytes]) -> None:
@@ -222,14 +222,19 @@ async def _feed(process: asyncio.subprocess.Process, pieces: AsyncIterable[bytes
         process.stdin.close()
 
 
-async def _rclone(options: DestinationOptions, *arguments: str, pieces: AsyncIterable[bytes] | None = None) -> bytes:
+async def _rclone(
+    options: DestinationOptions,
+    *arguments: str,
+    pieces: AsyncIterable[bytes] | None = None,
+    without_folder: ErrorCode = ErrorCode.backup_failed,
+) -> bytes:
     async with _running(("rclone", *FLAGS, *arguments), await _environment(options)) as process:
         async with asyncio.TaskGroup() as group:
             group.create_task(_feed(process, pieces or _lines([])))
             output = group.create_task(process.stdout.read())
             errors = group.create_task(process.stderr.read())
-        if await process.wait() != 0:
-            raise _failure(errors.result())
+        if code := await process.wait():
+            raise _failure(errors.result(), without_folder if code == NO_FOLDER_EXIT_CODE else ErrorCode.backup_failed)
         return output.result()
 
 
@@ -261,7 +266,15 @@ async def upload(
 
 async def existing(options: DestinationOptions, sizes: dict[str, int], *, seconds: float) -> set[str]:
     async with _at_most(seconds):
-        listed = await _rclone(options, "lsf", "--format", "sp", *_exactly(options), pieces=_lines(list(sizes)))
+        listed = await _rclone(
+            options,
+            "lsf",
+            "--format",
+            "sp",
+            *_exactly(options),
+            pieces=_lines(list(sizes)),
+            without_folder=ErrorCode.backup_file_missing,
+        )
     found = {name: int(size) for size, _, name in (line.partition(";") for line in listed.decode().splitlines())}
     return {name for name, size in found.items() if size in (sizes.get(name), UNKNOWN_SIZE)}
 
@@ -291,8 +304,6 @@ async def download(options: DestinationOptions, name: str, *, seconds: float) ->
             async with _until(until):
                 piece = await process.stdout.read(CHUNK_BYTES)
                 if not piece and await process.wait() != 0:
-                    if process.returncode in NOT_FOUND_EXIT_CODES:
-                        raise DestinationFailed(ErrorCode.backup_file_missing)
                     raise _failure(await errors)
                 return piece
 

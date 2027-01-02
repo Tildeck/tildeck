@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import secrets
+import shutil
 import uuid
 from datetime import timedelta
 
@@ -412,7 +413,15 @@ async def test_incomplete_or_malformed_details_are_refused(client, owner, option
     assert (res.status_code, res.json()) == (422, {"error": "invalid_request"})
 
 
-@pytest.mark.parametrize("lose", [lambda file: file.unlink(), lambda file: os.truncate(file, 0)])
+@pytest.mark.parametrize(
+    "lose",
+    [
+        lambda file: file.unlink(),
+        lambda file: os.truncate(file, 0),
+        lambda file: os.truncate(file, 10),
+        lambda file: shutil.rmtree(file.parent),
+    ],
+)
 async def test_a_file_that_is_gone_is_told_and_forgotten(client, owner, files, lose):
     destination_id = await added(client, owner, files.options)
     await backups.take_turn()
