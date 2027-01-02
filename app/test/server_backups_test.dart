@@ -132,7 +132,7 @@ void main() {
         'port': 22,
         'folder': 'backups',
         'username': 'ops',
-        'host_key': server.hostKey.host_key,
+        'host_key': server.hostKey.line,
       },
     );
   });

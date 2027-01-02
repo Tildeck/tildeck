@@ -124,7 +124,7 @@ class FakeSyncServer {
   bool? makesBackups = true;
   final destinations = <Map<String, Object?>>[];
   final backupFiles = <String, String>{};
-  final hostKey = (host_key: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5', fingerprint: 'SHA256:b64fingerprint');
+  final hostKey = (line: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5', fingerprint: 'SHA256:b64fingerprint');
   Map<String, dynamic>? lastDestination;
   String? refusesDestination;
 
@@ -148,7 +148,7 @@ class FakeSyncServer {
     final makes = makesBackups;
     if (makes == null) return http.Response('{"detail":"Not Found"}', 404);
     if (path == '/api/backup/host-key') {
-      return _json({'host_key': hostKey.host_key, 'fingerprint': hostKey.fingerprint});
+      return _json({'host_key': hostKey.line, 'fingerprint': hostKey.fingerprint});
     }
     final parts = path.split('/');
     if (parts.length == 4) {
