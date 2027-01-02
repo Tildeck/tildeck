@@ -47,7 +47,7 @@ class SuggestionPopup extends StatelessWidget {
     final names = suggestions.where((s) => s.description != null).map((s) => s.label.length);
     final width = names.isEmpty ? _width : _describedWidth;
     return CustomSingleChildLayout(
-      delegate: inCorner ? _InCorner(width) : _AtCommand(view, terminal, scroll, padding, width, column),
+      delegate: inCorner ? _InCorner(width) : _AtCursor(view, terminal, scroll, padding, width, column),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
@@ -198,28 +198,8 @@ class _InCorner extends SingleChildLayoutDelegate {
   bool shouldRelayout(_InCorner old) => old.width != width;
 }
 
-Rect? _commandOnScreen(
-  Size size, {
-  required GlobalKey<TerminalViewState> view,
-  required Terminal terminal,
-  required ScrollController scroll,
-  required double padding,
-}) {
-  final cell = view.currentState?.renderTerminal.cellSize;
-  if (cell == null || !scroll.hasClients || scroll.position.extentAfter >= cell.height) return null;
-  final buffer = terminal.buffer;
-  final cursorRow = buffer.absoluteCursorY;
-  if (cursorRow >= buffer.lines.length) return null;
-  final aboveView = max(0, buffer.height * cell.height - (size.height - 2 * padding));
-  double topOf(int row) => row * cell.height + padding - aboveView;
-  final cursorTop = topOf(cursorRow);
-  if (cursorTop < 0 || cursorTop > size.height) return null;
-  final top = max(0.0, topOf(LogicalLine.at(terminal, cursorRow).firstRow));
-  return Rect.fromLTRB(padding, top, size.width - padding, cursorTop + cell.height);
-}
-
-class _AtCommand extends SingleChildLayoutDelegate {
-  _AtCommand(this.view, this.terminal, this.scroll, this.padding, this.width, this.column)
+class _AtCursor extends SingleChildLayoutDelegate {
+  _AtCursor(this.view, this.terminal, this.scroll, this.padding, this.width, this.column)
     : super(relayout: _CursorMoves(terminal, scroll));
 
   final GlobalKey<TerminalViewState> view;
@@ -233,19 +213,26 @@ class _AtCommand extends SingleChildLayoutDelegate {
   static const _edge = 6.0;
   static const _outOfSight = Offset(-10000, -10000);
 
-  Rect? _command(Size size) => _commandOnScreen(size, view: view, terminal: terminal, scroll: scroll, padding: padding);
+  Rect? _cursor(Size size) {
+    final cell = view.currentState?.renderTerminal.cellSize;
+    if (cell == null || !scroll.hasClients || scroll.position.extentAfter >= cell.height) return null;
+    final buffer = terminal.buffer;
+    final aboveView = max(0, buffer.height * cell.height - (size.height - 2 * padding));
+    final at = Offset(column * cell.width + padding, buffer.absoluteCursorY * cell.height + padding - aboveView) & cell;
+    return at.top < 0 || at.top > size.height ? null : at;
+  }
 
-  static ({bool below, double room}) _room(Rect command, Size size) {
-    final below = size.height - command.bottom - _gap - _edge;
-    final above = command.top - _gap - _edge;
+  static ({bool below, double room}) _room(Rect cursor, Size size) {
+    final below = size.height - cursor.bottom - _gap - _edge;
+    final above = cursor.top - _gap - _edge;
     return below >= above ? (below: true, room: below) : (below: false, room: above);
   }
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final size = constraints.biggest;
-    final command = _command(size);
-    final room = command == null ? size.height : _room(command, size).room;
+    final cursor = _cursor(size);
+    final room = cursor == null ? size.height : _room(cursor, size).room;
     return BoxConstraints(
       maxWidth: min(width, max(0, size.width - 2 * _edge)),
       maxHeight: max(SuggestionPopup.rowHeight, room),
@@ -254,15 +241,14 @@ class _AtCommand extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final command = _command(size);
-    if (command == null) return _outOfSight;
-    final opened = column * view.currentState!.renderTerminal.cellSize.width + padding;
-    final left = opened.clamp(_edge, max(_edge, size.width - SuggestionPopup._describedWidth - _edge)).toDouble();
-    return Offset(left, _room(command, size).below ? command.bottom + _gap : command.top - _gap - childSize.height);
+    final cursor = _cursor(size);
+    if (cursor == null) return _outOfSight;
+    final left = cursor.left.clamp(_edge, max(_edge, size.width - SuggestionPopup._describedWidth - _edge)).toDouble();
+    return Offset(left, _room(cursor, size).below ? cursor.bottom + _gap : cursor.top - _gap - childSize.height);
   }
 
   @override
-  bool shouldRelayout(_AtCommand old) =>
+  bool shouldRelayout(_AtCursor old) =>
       old.terminal != terminal || old.scroll != scroll || old.width != width || old.column != column;
 }
 
@@ -275,15 +261,28 @@ class ClearOfCommand extends SingleChildLayoutDelegate {
   final ScrollController scroll;
   final double padding;
 
+  ({double top, double bottom})? _command(Size size) {
+    final height = view.currentState?.renderTerminal.cellSize.height;
+    final buffer = terminal.buffer;
+    if (height == null || !scroll.hasClients || buffer.absoluteCursorY >= buffer.lines.length) return null;
+    final atEnd = scroll.position.extentAfter < height;
+    final aboveView = atEnd ? max(0, buffer.height * height - (size.height - 2 * padding)) : scroll.offset;
+    final line = LogicalLine.at(terminal, buffer.absoluteCursorY);
+    return (
+      top: line.firstRow * height + padding - aboveView,
+      bottom: (line.lastRow + 1) * height + padding - aboveView,
+    );
+  }
+
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen();
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final atBottom = size.height - childSize.height;
-    final command = _commandOnScreen(size, view: view, terminal: terminal, scroll: scroll, padding: padding);
-    if (command == null || command.bottom <= atBottom) return Offset(0, atBottom);
-    return Offset(0, max(0, command.top - childSize.height));
+    final command = _command(size);
+    final covered = command != null && command.bottom > atBottom && command.top < size.height;
+    return Offset(0, covered ? max(0, command.top - childSize.height) : atBottom);
   }
 
   @override

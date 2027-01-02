@@ -48,7 +48,10 @@ class CommandLine {
     final text = typed.line, prompt = _prompt;
     final shown = _aroundCursor()?.before;
     if (text == null || shown == null) return text == null;
-    return shown.endsWith(text) || (prompt != null && shown.startsWith(prompt) && shown.length > prompt.length);
+    if (shown.endsWith(text)) return true;
+    if (prompt == null || !shown.startsWith(prompt) || shown.length == prompt.length) return false;
+    final echo = shown.substring(prompt.length);
+    return text.startsWith(echo) || echo.startsWith(text);
   }
 
   bool get isEchoed {

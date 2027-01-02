@@ -574,7 +574,7 @@ void main() {
       screenSize(tester, phoneSize);
       final shell = FakeShell();
       await showPanel(tester, shell, phone: true);
-      final long = 'git log ${'a' * 60}';
+      final long = 'git log ${'a' * 100}';
       shell.session.history = ['$long --stat'];
       shell.session.terminal.textInput('git');
       await tester.pumpAndSettle();
@@ -596,8 +596,22 @@ void main() {
       while (buffer.lines[row].isWrapped) {
         row--;
       }
-      final half = terminalView(tester).renderTerminal.lineHeight / 2;
-      expect(tester.getBottomLeft(bar).dy, lessThanOrEqualTo(cellAt(tester, 0, row).dy - half));
+      final lineHeight = terminalView(tester).renderTerminal.lineHeight;
+      void isAboveTheCommand(String reason) => expect(
+        tester.getBottomLeft(bar).dy,
+        lessThanOrEqualTo(cellAt(tester, 0, row).dy - lineHeight / 2),
+        reason: reason,
+      );
+      isAboveTheCommand('typed');
+
+      shell.print('\x1b[A\x1b[A');
+      await tester.pumpAndSettle();
+      isAboveTheCommand('the cursor is back in the first row');
+
+      final scroll = tester.widget<TerminalView>(find.byType(TerminalView)).scrollController!;
+      scroll.jumpTo(scroll.offset - lineHeight);
+      await tester.pumpAndSettle();
+      isAboveTheCommand('scrolled by a row');
     });
 
     testWidgets('stay where they opened while the line is typed', (tester) async {
@@ -621,7 +635,6 @@ void main() {
         final shell = FakeShell(ssh: true);
         (shell.session as SshLikeSession)
           ..commandsOn = server
-          ..folder = '/srv'
           ..os = HostOs.debian;
         await showPanel(tester, shell, phone: phone);
         shell.session.terminal.textInput('cat n');
@@ -789,6 +802,24 @@ void main() {
       shell.print('dock');
       await tester.pumpAndSettle();
       expect(popup(), findsOneWidget, reason: 'a slow echo is enough');
+    });
+
+    testWidgets('do not show at a prompt that shows a star for each letter', (tester) async {
+      final shell = FakeShell();
+      await showPanel(tester, shell);
+      shell
+        ..session.history = ['docker ps']
+        ..echoes = false
+        ..print('\r\n[sudo] password for ops: ');
+      await tester.pumpAndSettle();
+      for (final letter in 'docker'.split('')) {
+        shell.session.terminal.textInput(letter);
+        await tester.pump();
+        expect(popup(), findsNothing);
+        shell.print('*');
+        await tester.pumpAndSettle();
+        expect(popup(), findsNothing);
+      }
     });
 
     testWidgets('come from this session and from what was kept for the host, newest first', (tester) async {
