@@ -609,9 +609,11 @@ void main() {
       isAboveTheCommand('the cursor is back in the first row');
 
       final scroll = tester.widget<TerminalView>(find.byType(TerminalView)).scrollController!;
-      scroll.jumpTo(scroll.offset - lineHeight);
-      await tester.pumpAndSettle();
-      isAboveTheCommand('scrolled by a row');
+      for (final reason in ['scrolled by half a row', 'scrolled by a row']) {
+        scroll.jumpTo(scroll.offset - lineHeight / 2);
+        await tester.pumpAndSettle();
+        isAboveTheCommand(reason);
+      }
     });
 
     testWidgets('stay where they opened while the line is typed', (tester) async {
@@ -631,7 +633,7 @@ void main() {
         tester,
       ) async {
         if (phone) screenSize(tester, phoneSize);
-        final server = FakeCommands('tildeck-answer\nnotes\nnotes-old\n');
+        final server = FakeCommands('tildeck-answer\nnotes\nnotes-old\nnorth\n');
         final shell = FakeShell(ssh: true);
         (shell.session as SshLikeSession)
           ..commandsOn = server
@@ -651,6 +653,10 @@ void main() {
           expect(byKey('suggestion-0'), findsOneWidget, reason: 'after the echo of $letter');
         }
         expect(server.ran, 1);
+
+        shell.session.terminal.textInput('\x7f\x7f\x7frt');
+        await tester.pump();
+        expect(byKey('suggestion-0'), findsOneWidget, reason: 'letters are replaced before their echo');
 
         shell.session.terminal.textInput(' /etc/p');
         await tester.pumpAndSettle();

@@ -50,8 +50,7 @@ class CommandLine {
     if (text == null || shown == null) return text == null;
     if (shown.endsWith(text)) return true;
     if (prompt == null || !shown.startsWith(prompt) || shown.length == prompt.length) return false;
-    final echo = shown.substring(prompt.length);
-    return text.startsWith(echo) || echo.startsWith(text);
+    return text.isNotEmpty && shown[prompt.length] == text[0];
   }
 
   bool get isEchoed {

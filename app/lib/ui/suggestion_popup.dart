@@ -265,8 +265,9 @@ class ClearOfCommand extends SingleChildLayoutDelegate {
     final height = view.currentState?.renderTerminal.cellSize.height;
     final buffer = terminal.buffer;
     if (height == null || !scroll.hasClients || buffer.absoluteCursorY >= buffer.lines.length) return null;
-    final atEnd = scroll.position.extentAfter < height;
-    final aboveView = atEnd ? max(0, buffer.height * height - (size.height - 2 * padding)) : scroll.offset;
+    final belowView = scroll.position.extentAfter;
+    final aboveEnd = max(0, buffer.height * height - (size.height - 2 * padding));
+    final aboveView = belowView < height ? aboveEnd - belowView : scroll.offset;
     final line = LogicalLine.at(terminal, buffer.absoluteCursorY);
     return (
       top: line.firstRow * height + padding - aboveView,
