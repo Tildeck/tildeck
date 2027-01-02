@@ -145,6 +145,7 @@ Decisions taken while finishing Tildeck, newest section last. Each entry says wh
 | Decision | Why | Who |
 |---|---|---|
 | Suggestions pop up at the cursor and also offer files, folders, and options of common commands. Enter inserts a chosen one and does not run it | Running a command is always the user's own Enter | Agent |
+| On a phone the suggestions lie over the output beside the command, and on Windows the list keeps the column where it opened (2027-01-02) | A bar that takes room from the terminal resizes it, here and on the server, each time it comes and goes | Agent |
 | Paths are looked up on the server only after the typed text is echoed on the screen | An unseen password must not reach a command on the server | Agent |
 | Reading the server's history has its own switch, which follows the old suggestions switch until it is set | Who turned suggestions off still has no history read | Agent |
 | A program cannot change the terminal's size; only the window does | The view never followed such a request, and a hostile size could use up the memory | Agent |

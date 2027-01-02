@@ -27,10 +27,10 @@ class ServerLookup<K> {
 
   void close() => _closed = true;
 
-  List<String> lines(K key, String command, {String input = ''}) {
+  List<String> lines(K key, String command, {String input = '', required bool mayAsk}) {
     if (_refused) return const [];
     final known = _answers[key];
-    if (known == null || _clock.elapsed - known.at > _keptFor) unawaited(_look(key, command, input));
+    if (mayAsk && (known == null || _clock.elapsed - known.at > _keptFor)) unawaited(_look(key, command, input));
     return known?.lines ?? const [];
   }
 

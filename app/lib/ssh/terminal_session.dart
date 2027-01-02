@@ -211,16 +211,14 @@ class TerminalSession extends ChangeNotifier {
   List<Suggestion> _serverSuggestions(ShellWord word) {
     final client = this.client;
     if (client == null || state != SessionState.connected || !_serverRunsCommands) return const [];
-    if (!commandLine.isEchoed) {
-      _awaitsEcho = true;
-      return const [];
-    }
+    final echoed = commandLine.isEchoed;
+    if (!echoed) _awaitsEcho = true;
     Future<String> run(String command, String input) => _execute(client, command, input);
     final values = _values ??= ArgumentValues(run: run, changed: notifyListeners);
     final paths = _paths ??= PathCompletion(run: run, changed: notifyListeners);
     return [
-      ...values.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number),
-      ...paths.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number),
+      ...values.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number, mayAsk: echoed),
+      ...paths.suggest(word, shellFolder: _reportedFolder, lineNumber: line.number, mayAsk: echoed),
     ];
   }
 

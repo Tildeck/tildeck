@@ -16,6 +16,8 @@ All notable changes to Tildeck are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- The terminal stays still while you type with suggestions on. On a phone, the suggestions appear over the output, beside the command, and no longer change the size of the terminal. On Windows, the list stays where it opened instead of following every letter. Files, branches, services, and containers of the server no longer disappear and come back with each letter.
+- Suggestions no longer show at a password prompt that shows a star for each letter.
 - Linking a cloud account to a group, or changing the settings of a link, keeps the username of the group unless you type another one.
 
 ## 0.3.0 (2027-01-01)

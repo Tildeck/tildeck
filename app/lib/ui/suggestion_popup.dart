@@ -5,6 +5,7 @@ import 'package:xterm/xterm.dart';
 
 import '../l10n/app_localizations.dart';
 import '../ssh/autocomplete.dart';
+import '../terminal/terminal_text.dart';
 import '../theme.dart';
 import 'terminal_suggestions.dart';
 
@@ -18,6 +19,7 @@ class SuggestionPopup extends StatelessWidget {
     required this.suggestions,
     required this.marked,
     required this.onSuggestion,
+    required this.column,
     this.inCorner = false,
   });
 
@@ -28,6 +30,7 @@ class SuggestionPopup extends StatelessWidget {
   final List<Suggestion> suggestions;
   final int marked;
   final ValueChanged<Suggestion> onSuggestion;
+  final int column;
   final bool inCorner;
 
   static const rowHeight = 30.0;
@@ -44,7 +47,7 @@ class SuggestionPopup extends StatelessWidget {
     final names = suggestions.where((s) => s.description != null).map((s) => s.label.length);
     final width = names.isEmpty ? _width : _describedWidth;
     return CustomSingleChildLayout(
-      delegate: inCorner ? _InCorner(width) : _AtCursor(view, terminal, scroll, padding, width),
+      delegate: inCorner ? _InCorner(width) : _AtCursor(view, terminal, scroll, padding, width, column),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
@@ -196,7 +199,7 @@ class _InCorner extends SingleChildLayoutDelegate {
 }
 
 class _AtCursor extends SingleChildLayoutDelegate {
-  _AtCursor(this.view, this.terminal, this.scroll, this.padding, this.width)
+  _AtCursor(this.view, this.terminal, this.scroll, this.padding, this.width, this.column)
     : super(relayout: _CursorMoves(terminal, scroll));
 
   final GlobalKey<TerminalViewState> view;
@@ -204,6 +207,7 @@ class _AtCursor extends SingleChildLayoutDelegate {
   final ScrollController scroll;
   final double padding;
   final double width;
+  final int column;
 
   static const _gap = 4.0;
   static const _edge = 6.0;
@@ -214,9 +218,7 @@ class _AtCursor extends SingleChildLayoutDelegate {
     if (cell == null || !scroll.hasClients || scroll.position.extentAfter >= cell.height) return null;
     final buffer = terminal.buffer;
     final aboveView = max(0, buffer.height * cell.height - (size.height - 2 * padding));
-    final at =
-        Offset(buffer.cursorX * cell.width + padding, buffer.absoluteCursorY * cell.height + padding - aboveView) &
-        cell;
+    final at = Offset(column * cell.width + padding, buffer.absoluteCursorY * cell.height + padding - aboveView) & cell;
     return at.top < 0 || at.top > size.height ? null : at;
   }
 
@@ -241,10 +243,49 @@ class _AtCursor extends SingleChildLayoutDelegate {
   Offset getPositionForChild(Size size, Size childSize) {
     final cursor = _cursor(size);
     if (cursor == null) return _outOfSight;
-    final left = cursor.left.clamp(_edge, max(_edge, size.width - childSize.width - _edge)).toDouble();
+    final left = cursor.left.clamp(_edge, max(_edge, size.width - SuggestionPopup._describedWidth - _edge)).toDouble();
     return Offset(left, _room(cursor, size).below ? cursor.bottom + _gap : cursor.top - _gap - childSize.height);
   }
 
   @override
-  bool shouldRelayout(_AtCursor old) => old.terminal != terminal || old.scroll != scroll || old.width != width;
+  bool shouldRelayout(_AtCursor old) =>
+      old.terminal != terminal || old.scroll != scroll || old.width != width || old.column != column;
+}
+
+class ClearOfCommand extends SingleChildLayoutDelegate {
+  ClearOfCommand({required this.view, required this.terminal, required this.scroll, required this.padding})
+    : super(relayout: _CursorMoves(terminal, scroll));
+
+  final GlobalKey<TerminalViewState> view;
+  final Terminal terminal;
+  final ScrollController scroll;
+  final double padding;
+
+  ({double top, double bottom})? _command(Size size) {
+    final height = view.currentState?.renderTerminal.cellSize.height;
+    final buffer = terminal.buffer;
+    if (height == null || !scroll.hasClients || buffer.absoluteCursorY >= buffer.lines.length) return null;
+    final belowView = scroll.position.extentAfter;
+    final aboveEnd = max(0, buffer.height * height - (size.height - 2 * padding));
+    final aboveView = belowView < height ? aboveEnd - belowView : scroll.offset;
+    final line = LogicalLine.at(terminal, buffer.absoluteCursorY);
+    return (
+      top: line.firstRow * height + padding - aboveView,
+      bottom: (line.lastRow + 1) * height + padding - aboveView,
+    );
+  }
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final atBottom = size.height - childSize.height;
+    final command = _command(size);
+    final covered = command != null && command.bottom > atBottom && command.top < size.height;
+    return Offset(0, covered ? max(0, command.top - childSize.height) : atBottom);
+  }
+
+  @override
+  bool shouldRelayout(ClearOfCommand old) => old.terminal != terminal || old.scroll != scroll;
 }
