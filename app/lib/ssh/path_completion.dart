@@ -16,13 +16,18 @@ class PathCompletion {
 
   void close() => _lookup.close();
 
-  List<Suggestion> suggest(ShellWord word, {required String? shellFolder, required int lineNumber}) {
+  List<Suggestion> suggest(
+    ShellWord word, {
+    required String? shellFolder,
+    required int lineNumber,
+    bool mayAsk = true,
+  }) {
     if (_lookup.isRefused || word.text.isEmpty || word.text.startsWith('-')) return const [];
     final isCommand = word.before.isEmpty && !word.isRedirected;
     if (isCommand && !word.text.contains('/')) return const [];
     final folder = _folderOf(word, shellFolder);
     if (folder == null) return const [];
-    final names = _namesIn(folder, lineNumber);
+    final names = _namesIn(folder, lineNumber, mayAsk);
     final typed = word.text.substring(word.text.lastIndexOf('/') + 1);
     final foldersOnly = !word.isRedirected && _foldersOnly.contains(word.before.firstOrNull);
     return [
@@ -47,10 +52,11 @@ class PathCompletion {
     return (from: _From.root, path: shellFolder.endsWith('/') ? '$shellFolder$path' : '$shellFolder/$path');
   }
 
-  List<String> _namesIn(_Folder folder, int lineNumber) => _lookup.lines(
+  List<String> _namesIn(_Folder folder, int lineNumber, bool mayAsk) => _lookup.lines(
     (folder.from == _From.shell ? lineNumber : null, folder),
     _command(folder.from),
     input: '${folder.path}\n',
+    mayAsk: mayAsk,
   );
 
   static Future<String?> folderOfShell(Future<String> Function(String command, String input) run) async {

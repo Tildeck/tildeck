@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tildeck/ssh/command_options.dart';
+import 'package:tildeck/ssh/host_os.dart';
 import 'package:tildeck/terminal/keyword_highlighter.dart';
 import 'package:tildeck/terminal/terminal_options.dart';
 import 'package:tildeck/terminal/terminal_themes.dart';
@@ -550,6 +551,99 @@ void main() {
       expect(popup(), findsNothing);
       expect(byKey('suggestion-0'), findsOneWidget);
     });
+
+    testWidgets('leave the size of the terminal alone on a phone while typing', (tester) async {
+      screenSize(tester, phoneSize);
+      final shell = FakeShell();
+      await showPanel(tester, shell, phone: true);
+      shell.session.history = ['git status', 'git push --tags'];
+      final size = tester.getSize(find.byType(TerminalView));
+      final seen = <bool>{};
+      for (final letter in 'git sx\x7ftatus'.split('')) {
+        shell.session.terminal.textInput(letter);
+        await tester.pump();
+        seen.add(byKey('suggestion-0').evaluate().isNotEmpty);
+        expect(tester.getSize(find.byType(TerminalView)), size, reason: 'after ${shell.line}');
+        await tester.pump();
+        expect(tester.getSize(find.byType(TerminalView)), size, reason: 'after the echo of ${shell.line}');
+      }
+      expect(seen, {true, false});
+    });
+
+    testWidgets('never cover the command that is typed on a phone, also when it wraps', (tester) async {
+      screenSize(tester, phoneSize);
+      final shell = FakeShell();
+      await showPanel(tester, shell, phone: true);
+      final long = 'git log ${'a' * 60}';
+      shell.session.history = ['$long --stat'];
+      shell.session.terminal.textInput('git');
+      await tester.pumpAndSettle();
+      final bar = byKey('suggestionBar');
+      expect(
+        tester.getBottomLeft(bar).dy,
+        tester.getBottomLeft(find.byType(TerminalView)).dy,
+        reason: 'at the bottom while the line is above it',
+      );
+
+      shell.session.terminal.textInput('\r');
+      shell.print('${'\r\n' * 60}${shell.prompt}');
+      await tester.pumpAndSettle();
+      shell.session.terminal.textInput(long);
+      await tester.pumpAndSettle();
+      final buffer = shell.session.terminal.buffer;
+      var row = buffer.absoluteCursorY;
+      expect(buffer.lines[row].isWrapped, isTrue);
+      while (buffer.lines[row].isWrapped) {
+        row--;
+      }
+      final half = terminalView(tester).renderTerminal.lineHeight / 2;
+      expect(tester.getBottomLeft(bar).dy, lessThanOrEqualTo(cellAt(tester, 0, row).dy - half));
+    });
+
+    testWidgets('stay where they opened while the line is typed', (tester) async {
+      final shell = await typing(tester, 'gi');
+      final left = tester.getTopLeft(popup()).dx;
+      for (final letter in 't pus'.split('')) {
+        shell.session.terminal.textInput(letter);
+        await tester.pump();
+        expect(tester.getTopLeft(popup()).dx, left);
+        await tester.pump();
+        expect(tester.getTopLeft(popup()).dx, left);
+      }
+    });
+
+    for (final phone in [false, true]) {
+      testWidgets('from the server stay until the next letter is echoed, ${phone ? 'phone' : 'desktop'}', (
+        tester,
+      ) async {
+        if (phone) screenSize(tester, phoneSize);
+        final server = FakeCommands('tildeck-answer\nnotes\nnotes-old\n');
+        final shell = FakeShell(ssh: true);
+        (shell.session as SshLikeSession)
+          ..commandsOn = server
+          ..folder = '/srv'
+          ..os = HostOs.debian;
+        await showPanel(tester, shell, phone: phone);
+        shell.session.terminal.textInput('cat n');
+        await tester.pumpAndSettle();
+        expect(byKey('suggestion-1'), findsOneWidget);
+
+        shell.echoes = false;
+        for (final letter in 'otes'.split('')) {
+          shell.session.terminal.textInput(letter);
+          await tester.pump();
+          expect(byKey('suggestion-0'), findsOneWidget, reason: 'before the echo of $letter');
+          shell.print(letter);
+          await tester.pumpAndSettle();
+          expect(byKey('suggestion-0'), findsOneWidget, reason: 'after the echo of $letter');
+        }
+        expect(server.ran, 1);
+
+        shell.session.terminal.textInput(' /etc/p');
+        await tester.pumpAndSettle();
+        expect(server.ran, 1, reason: 'nothing is looked up before the server shows what was typed');
+      });
+    }
 
     testWidgets('the arrow keys choose and Enter inserts without running', (tester) async {
       final shell = await typing(tester, 'git');

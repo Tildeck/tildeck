@@ -38,95 +38,122 @@ IconData suggestionIcon(SuggestionKind kind) => switch (kind) {
 String firstLineOf(String command) =>
     command.contains('\n') ? '${command.split('\n').first.trimRight()} \u2026' : command;
 
-class SuggestionBar extends StatelessWidget {
-  const SuggestionBar({
+class SignInBar extends StatelessWidget {
+  const SignInBar({
     super.key,
-    this.username,
-    this.onUsername,
+    required this.username,
+    required this.onUsername,
     required this.passwords,
-    required this.suggestions,
-    required this.marked,
-    required this.showsKeys,
     required this.onPassword,
-    required this.onSuggestion,
   });
 
   final String? username;
-  final VoidCallback? onUsername;
+  final VoidCallback onUsername;
   final List<PasswordOffer> passwords;
-  final List<Suggestion> suggestions;
-  final int marked;
-  final bool showsKeys;
   final ValueChanged<String> onPassword;
-  final ValueChanged<Suggestion> onSuggestion;
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final c = context.colors;
-    return Material(
-      color: c.surface,
-      child: SizedBox(
-        height: 44,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          children: [
-            if (username case final username?)
-              ActionChip(
-                key: const ValueKey('fillUsername'),
-                avatar: Icon(Icons.person_rounded, size: 16, color: c.brand),
-                label: Text(t.fillUsername(username)),
-                onPressed: onUsername,
-              ),
-            for (final (i, offer) in passwords.indexed)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 6),
-                child: ActionChip(
-                  key: ValueKey(i == 0 ? 'fillPassword' : 'fillPassword-$i'),
-                  avatar: Icon(Icons.key_rounded, size: 16, color: c.brand),
-                  label: Text(offer.identity == null ? t.fillPassword : t.fillPasswordOf(offer.identity!)),
-                  onPressed: () => onPassword(offer.password),
-                ),
-              ),
-            for (final (i, s) in suggestions.indexed)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 6),
-                child: ActionChip(
-                  key: ValueKey('suggestion-$i'),
-                  tooltip: s.description,
-                  side: BorderSide(color: i == marked ? c.brand : c.line, width: i == marked ? 2 : 1),
-                  backgroundColor: i == marked ? c.brand.withValues(alpha: 0.16) : null,
-                  avatar: Icon(suggestionIcon(s.kind), size: 16),
-                  label: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 320),
-                        child: Text(
-                          firstLineOf(s.label),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textDirection: TextDirection.ltr,
-                          style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13),
-                        ),
-                      ),
-                      if (showsKeys && i == (marked < 0 ? 0 : marked)) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          '\u2192',
-                          textDirection: TextDirection.ltr,
-                          style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: c.muted),
-                        ),
-                      ],
-                    ],
-                  ),
-                  onPressed: () => onSuggestion(s),
-                ),
-              ),
-          ],
-        ),
-      ),
+    return _ChipBar(
+      children: [
+        if (username case final username?)
+          ActionChip(
+            key: const ValueKey('fillUsername'),
+            avatar: Icon(Icons.person_rounded, size: 16, color: c.brand),
+            label: Text(t.fillUsername(username)),
+            onPressed: onUsername,
+          ),
+        for (final (i, offer) in passwords.indexed)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 6),
+            child: ActionChip(
+              key: ValueKey(i == 0 ? 'fillPassword' : 'fillPassword-$i'),
+              avatar: Icon(Icons.key_rounded, size: 16, color: c.brand),
+              label: Text(offer.identity == null ? t.fillPassword : t.fillPasswordOf(offer.identity!)),
+              onPressed: () => onPassword(offer.password),
+            ),
+          ),
+      ],
     );
   }
+}
+
+class SuggestionBar extends StatelessWidget {
+  const SuggestionBar({
+    super.key,
+    required this.suggestions,
+    required this.marked,
+    required this.showsKeys,
+    required this.onSuggestion,
+  });
+
+  final List<Suggestion> suggestions;
+  final int marked;
+  final bool showsKeys;
+  final ValueChanged<Suggestion> onSuggestion;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return _ChipBar(
+      children: [
+        for (final (i, s) in suggestions.indexed)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 6),
+            child: ActionChip(
+              key: ValueKey('suggestion-$i'),
+              tooltip: s.description,
+              side: BorderSide(color: i == marked ? c.brand : c.line, width: i == marked ? 2 : 1),
+              backgroundColor: i == marked ? c.brand.withValues(alpha: 0.16) : null,
+              avatar: Icon(suggestionIcon(s.kind), size: 16),
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: Text(
+                      firstLineOf(s.label),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: TextDirection.ltr,
+                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13),
+                    ),
+                  ),
+                  if (showsKeys && i == (marked < 0 ? 0 : marked)) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '\u2192',
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: c.muted),
+                    ),
+                  ],
+                ],
+              ),
+              onPressed: () => onSuggestion(s),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ChipBar extends StatelessWidget {
+  const _ChipBar({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: context.colors.surface,
+    child: SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        children: children,
+      ),
+    ),
+  );
 }

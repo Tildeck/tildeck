@@ -116,7 +116,12 @@ class ArgumentValues {
     }
   }
 
-  List<Suggestion> suggest(ShellWord word, {required String? shellFolder, required int lineNumber}) {
+  List<Suggestion> suggest(
+    ShellWord word, {
+    required String? shellFolder,
+    required int lineNumber,
+    bool mayAsk = true,
+  }) {
     final kind = valueKindOf(word);
     if (kind == null) return const [];
     final lines = switch (kind) {
@@ -124,19 +129,22 @@ class ArgumentValues {
         shellFolder,
         "sh -c 'IFS= read -r folder; echo ${ServerLookup.mark}; cd \"\$folder\" && $_branches'",
         input: '$shellFolder\n',
+        mayAsk: mayAsk,
       ),
       ValueKind.gitBranch || ValueKind.gitRef => _lookups[kind]!.lines(
         '$lineNumber',
         "sh -c '${goToTheShell()}echo ${ServerLookup.mark}; $_branches'",
+        mayAsk: mayAsk,
       ),
-      ValueKind.unit => _lookups[kind]!.lines(null, "sh -c 'echo ${ServerLookup.mark}; ${_units('')}'"),
+      ValueKind.unit => _lookups[kind]!.lines(null, "sh -c 'echo ${ServerLookup.mark}; ${_units('')}'", mayAsk: mayAsk),
       ValueKind.userUnit => _lookups[kind]!.lines(
         null,
         "sh -c 'export XDG_RUNTIME_DIR=\"\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}\"; "
         "echo ${ServerLookup.mark}; ${_units('--user ')}'",
+        mayAsk: mayAsk,
       ),
-      ValueKind.dockerContainer => _lookups[kind]!.lines(null, _containersOf('docker')),
-      ValueKind.podmanContainer => _lookups[kind]!.lines(null, _containersOf('podman')),
+      ValueKind.dockerContainer => _lookups[kind]!.lines(null, _containersOf('docker'), mayAsk: mayAsk),
+      ValueKind.podmanContainer => _lookups[kind]!.lines(null, _containersOf('podman'), mayAsk: mayAsk),
     };
     final values = switch (kind) {
       ValueKind.gitBranch => _branchesIn(lines, withRemotes: false),
