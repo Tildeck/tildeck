@@ -64,7 +64,7 @@ Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto cr
   return (entries: entries, unreadable: records.length - entries.length);
 }
 
-({String vaultId, KdfParams kdf, Sealed wrapPw, List<Map<String, dynamic>> records}) _parse(Object? Function() read) {
+({String vaultId, KdfParams kdf, Sealed wrapPw, List<Object?> records}) _parse(Object? Function() read) {
   try {
     final j = read() as Map<String, dynamic>;
     if (j['format'] != backupFormat) throw const BackupException(BackupProblem.notABackup);
@@ -74,8 +74,8 @@ Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto cr
       kdf: KdfParams.fromJson(j['kdf'] as Map<String, dynamic>),
       wrapPw: Sealed.fromJson(j['wrap_pw'] as Map<String, dynamic>),
       records: [
-        for (final r in (j['records'] as List).cast<Map<String, dynamic>>())
-          if (r['deleted'] != true) r,
+        for (final r in j['records'] as List)
+          if (r is! Map || r['deleted'] != true) r,
       ],
     );
   } on BackupException {
@@ -85,9 +85,9 @@ Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto cr
   }
 }
 
-StoredRecord? _recordIn(Map<String, dynamic> json) {
+StoredRecord? _recordIn(Object? json) {
   try {
-    return StoredRecord.fromJson(json);
+    return StoredRecord.fromJson(json as Map<String, dynamic>);
   } catch (_) {
     return null;
   }

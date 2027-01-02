@@ -293,13 +293,13 @@ class _DestinationPageState extends State<_DestinationPage> {
                       ),
                     if (_kind == _Kind.s3) ...[
                       field('destinationRegion', _region, t.backupRegion),
-                      field('destinationBucket', _bucket, 'Bucket', validator: required),
+                      field('destinationBucket', _bucket, t.backupBucket, validator: required),
                     ],
                     field('destinationFolder', _folder, t.folderLabel),
                     field(
                       'destinationUsername',
                       _username,
-                      _kind == _Kind.s3 ? 'Access key ID' : t.usernameLabel,
+                      _kind == _Kind.s3 ? t.backupAccessKey : t.usernameLabel,
                       validator: _kind == _Kind.webdav ? null : required,
                     ),
                     if (_kind == _Kind.sftp) ...[
@@ -322,7 +322,7 @@ class _DestinationPageState extends State<_DestinationPage> {
                       field(
                         'destinationPassword',
                         _password,
-                        _kind == _Kind.s3 ? 'Secret access key' : t.passwordLabel,
+                        _kind == _Kind.s3 ? t.backupSecretKey : t.passwordLabel,
                         secret: true,
                         validator: _kind == _Kind.webdav ? null : required,
                       ),

@@ -183,6 +183,12 @@ void main() {
       await tap(tester, keyed('restore-h1'));
       expect(tester.widget<CheckboxListTile>(keyed('restore-g')).value, isTrue);
       expect(find.text(t.backupNeeded), findsOneWidget);
+      await tester.runAsync(
+        () => vault.put(const HostEntry(id: 'h1', name: 'Shop 2', host: 'shop.example.test', username: 'ops')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(keyed('restore-h1')).value, isFalse);
+      await tap(tester, keyed('restore-h1'));
       await tester.tap(keyed('restoreChosen'));
       await tester.until(() => find.text(t.backupRestored(2)).evaluate().isNotEmpty, 'the result');
       expect({for (final entry in vault.hosts) entry.name}, {'Database', 'Shop'});

@@ -75,7 +75,8 @@ async def lifespan(app: FastAPI):
     background = [
         asyncio.create_task(housekeeping.run(app)),
         asyncio.create_task(hub.keep_rechecking()),
-        asyncio.create_task(backups.run(app)),
+        asyncio.create_task(backups.run()),
+        asyncio.create_task(backups.run_alerts(app)),
     ]
     try:
         yield

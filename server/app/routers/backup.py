@@ -1,12 +1,15 @@
 import asyncio
-from collections.abc import AsyncIterator
+import logging
+from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Receive, Scope, Send
 
 from app import accounts, audit, backups, clock, destinations
 from app.db import get_db
@@ -24,6 +27,8 @@ from app.routers.account import (
     syncing_caller,
 )
 from app.routers.account_changes import OwnerProof
+
+logger = logging.getLogger("tildeck.backups")
 
 router = APIRouter(prefix="/api/backup", tags=["backup"], dependencies=[Depends(require_protocol)])
 
@@ -304,18 +309,31 @@ async def download_file(
         backups.changed.set()
         raise ApiError(404, failure.code) from None
 
-    async def whole() -> AsyncIterator[bytes]:
+    return Download(first, sent, media_type="application/octet-stream", headers={"content-length": str(size)})
+
+
+class Download(StreamingResponse):
+    def __init__(self, first: bytes, rest: AsyncGenerator[bytes], **options: Any) -> None:
+        super().__init__(self._pieces(first), **options)
+        self.rest = rest
+
+    async def _pieces(self, first: bytes) -> AsyncIterator[bytes]:
+        yield first
+        async for piece in self.rest:
+            yield piece
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
-            yield first
-            async for piece in sent:
-                yield piece
+            async with asyncio.timeout(backups.TRANSFER_SECONDS):
+                await super().__call__(scope, receive, send)
+        except TimeoutError:
+            logger.warning("A download of a backup took too long and was cut off")
         finally:
-            await sent.aclose()
+            await self.body_iterator.aclose()
+            await self.rest.aclose()
 
-    return StreamingResponse(whole(), media_type="application/octet-stream", headers={"content-length": str(size)})
 
-
-async def _sent(options: DestinationOptions, name: str) -> AsyncIterator[bytes]:
+async def _sent(options: DestinationOptions, name: str) -> AsyncGenerator[bytes]:
     async with downloads, destinations.download(options, name, seconds=backups.TRANSFER_SECONDS) as pieces:
         async for piece in pieces:
             yield piece

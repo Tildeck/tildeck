@@ -1,5 +1,6 @@
 import 'dart:io' show FileSystemException;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:tildeck_api/api.dart' as api;
 
@@ -78,7 +79,13 @@ class _RestorePageState extends State<_RestorePage> {
 
   void _compare() {
     final backup = _backup;
-    if (backup != null) _restoration = Restoration(_vault, backup.entries);
+    if (backup == null) return;
+    final before = {for (final item in _restoration?.items ?? const <RestoreItem>[]) item.id: item.here};
+    final restoration = _restoration = Restoration(_vault, backup.entries);
+    _chosen = {
+      for (final item in restoration.items)
+        if (_chosen.contains(item.id) && listEquals(item.here, before[item.id])) item.id,
+    };
   }
 
   Future<void> _run(Future<void> Function(AppLocalizations t) work) async {
@@ -168,10 +175,7 @@ class _RestorePageState extends State<_RestorePage> {
   Widget _comparison(AppLocalizations t, Restoration restoration) {
     final items = restoration.items;
     final unreadable = _backup!.unreadable;
-    final chosen = {
-      for (final item in items)
-        if (_chosen.contains(item.id)) item.id,
-    };
+    final chosen = _chosen;
     final along = restoration.withNeeded(items.where((item) => chosen.contains(item.id)));
     final count = items.where((item) => along.contains(item.id)).length;
     final sections = <String, List<RestoreItem>>{};

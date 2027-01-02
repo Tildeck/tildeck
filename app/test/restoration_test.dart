@@ -37,12 +37,14 @@ HostEntry host(
 void main() {
   late Directory dir;
   late PersonalVault vault;
+  late String password;
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('tildeck-restoration');
     vault = PersonalVault(crypto: VaultCrypto.load(), resolveFile: () async => File('${dir.path}/vault.json'));
     await vault.load();
-    await vault.create(testSecret());
+    password = testSecret();
+    await vault.create(password);
   });
   tearDown(() => dir.delete(recursive: true));
 
@@ -119,6 +121,74 @@ void main() {
     expect((vault.groups.single.id, vault.groups.single.username), ('new', 'ops'));
   });
 
+  test('a group that has another name now stays, and the old one comes back beside it', () async {
+    await vault.putAll([
+      const GroupEntry(id: 'g', name: 'Work', username: 'ops'),
+      const CloudLinkEntry(id: 'link', provider: CloudProvider.hetzner, groupId: 'g', hostIdSeed: 'seed'),
+      host('h', group: 'Work'),
+    ]);
+    final backup = readOwnBackup(vault, bytes()).entries;
+    await vault.putAll([const GroupEntry(id: 'g', name: 'Office', username: 'ops'), host('h', group: 'Office')]);
+    final renamed = compare(backup);
+    expect(offered(renamed), {'g': true, 'h': false});
+    await restore(renamed, {'h'});
+    expect({for (final group in vault.groups) group.name}, {'Office', 'Work'});
+    expect(vault.entry<HostEntry>('h')!.group, 'Work');
+
+    await vault.putAll([
+      const GroupEntry(id: 'g', name: 'Office'),
+      GroupEntry(id: vault.groupNamed('Work')!.id, name: 'Work', username: 'root'),
+    ]);
+    await restore(compare(backup), {'g'});
+    expect({for (final group in vault.groups) group.name: group.username}, {'Office': null, 'Work': 'ops'});
+  });
+
+  test('something made again with the same content is used and not doubled', () async {
+    await vault.putAll([
+      const IdentityEntry(id: 'old', name: 'Ops', username: 'ops'),
+      const HostEntry(id: 'h', name: 'Web', host: 'h.example.test', username: '', identityId: 'old'),
+    ]);
+    final backup = readOwnBackup(vault, bytes()).entries;
+    await vault.putAll(
+      [const IdentityEntry(id: 'new', name: 'Ops', username: 'ops')],
+      deleting: ['old', 'h'],
+    );
+    expect(offered(compare(backup)), {'h': true});
+    expect(await restore(compare(backup), {'h'}), 1);
+    expect(vault.identities.single.id, 'new');
+    expect(vault.entry<HostEntry>('h')!.identityId, 'new');
+  });
+
+  test('an entry that cannot be read here comes back only when it is chosen, and a newer one never', () async {
+    final secret = testSecret();
+    await vault.putAll([
+      KeyEntry(id: 'k', name: 'Ops key', privateKey: secret),
+      host('h', keyId: 'k'),
+      const ProxyEntry(id: 'p', name: 'Office', host: 'p.example.test', port: 1080),
+    ]);
+    final backup = readOwnBackup(vault, bytes()).entries;
+    await vault.putAll(
+      [
+        const UnknownEntry(id: 'p', type: 'proxy', data: {'new': 1}, schema: 99),
+      ],
+      deleting: ['h'],
+    );
+    final file = File('${dir.path}/vault.json'), stored = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    final records = (stored['records'] as List).cast<Map<String, dynamic>>();
+    records.singleWhere((record) => record['id'] == 'k')['ct'] = base64.encode(List.filled(64, 1));
+    vault.lock();
+    file.writeAsStringSync(jsonEncode(stored));
+    await vault.load();
+    await vault.unlock(password);
+    expect(vault.damaged, ['k']);
+
+    final restoration = compare(backup);
+    expect(offered(restoration), {'k': false, 'h': true});
+    expect(restoration.withNeeded(restoration.items.where((item) => item.id == 'h')), {'h'});
+    await restore(restoration, {'k'});
+    expect(vault.entry<KeyEntry>('k')!.privateKey == secret, isTrue, reason: 'the key');
+  });
+
   test('a cloud machine whose cloud account is not in the vault comes back as an ordinary host', () async {
     const origin = CloudOrigin(
       linkId: 'link',
@@ -158,6 +228,14 @@ void main() {
       database,
     ];
     expect(compare(backup).items, isEmpty);
+    expect(
+      compare(const [
+        PortForwardEntry(id: 'f', name: 'Shop', hostId: 'h', bindPort: 8080),
+        CloudLinkEntry(id: 'link', provider: CloudProvider.hetzner, groupId: 'g', hostIdSeed: 'seed'),
+        UnknownEntry(id: 'h', type: 'host', data: {}),
+      ]).items,
+      isEmpty,
+    );
     expect(offered(compare([...backup, host('h')])), {'db': true, 'h': true});
     await restore(compare([...backup, host('h')]), {'db'});
     expect(vault.entry<HostEntry>('h'), isNotNull);
@@ -169,8 +247,9 @@ void main() {
     final records = file['records'] as List;
     (records[0] as Map)['ct'] = 'not base64!';
     (records[1] as Map)['ct'] = base64.encode(List.filled(64, 1));
+    records.addAll([null, 7]);
     final read = readOwnBackup(vault, utf8.encode(jsonEncode(file)));
-    expect((read.entries.length, read.unreadable), (1, 2));
+    expect((read.entries.length, read.unreadable), (1, 4));
   });
 
   test('a file of another vault or cut in the middle is refused', () async {

@@ -12,6 +12,7 @@ from app.db import async_session
 from app.main import app
 from app.models import Account, AuditEntry, BackupDestination, BackupFile
 from app.protocol import ErrorCode
+from app.routers.backup import Download
 from tests.backup_servers import free_port, host_key, serving
 from tests.test_accounts import Keys, b64, bearer, mail, register, verify  # noqa: F401
 from tests.test_sync import clean, live, push, tombstone  # noqa: F401
@@ -198,6 +199,28 @@ async def test_the_last_backup_that_exists_is_never_deleted(client, owner, files
     assert len(await listed(client, owner, destination_id)) == 1
 
 
+async def keeps_ten(client, owner, destination_id, monkeypatch):
+    res = await client.patch(f"{DESTINATIONS}/{destination_id}", json={"keep": 10}, headers=owner.auth)
+    assert res.status_code == 204
+
+
+@pytest.mark.parametrize("change", [keeps_ten, lambda *given: switched_off(*given), lambda *given: removed(*given)])
+async def test_what_changes_while_the_files_are_listed_is_followed(client, owner, files, later, monkeypatch, change):
+    destination_id = await added(client, owner, files.options)
+    await backed_up(client, owner, later, 3)
+    await client.patch(f"{DESTINATIONS}/{destination_id}", json={"keep": 1}, headers=owner.auth)
+    existing = destinations.existing
+
+    async def changed_meanwhile(*args, **kwargs):
+        there = await existing(*args, **kwargs)
+        await change(client, owner, destination_id, monkeypatch)
+        return there
+
+    monkeypatch.setattr(destinations, "existing", changed_meanwhile)
+    assert await backups.take_turn()
+    assert len(files.names()) == 3
+
+
 async def test_old_backups_that_stay_are_reported_and_tried_again(client, owner, files, later, monkeypatch):
     await added(client, owner, files.options, keep=1)
     await backed_up(client, owner, later, 1)
@@ -216,6 +239,41 @@ async def test_old_backups_that_stay_are_reported_and_tried_again(client, owner,
     assert await backups.take_turn()
     assert (await shown(client, owner))["cleaning_failed"] is False
     assert len(files.names()) == 1
+
+
+async def test_a_failed_deletion_is_forgotten_when_nothing_is_left_to_delete(client, owner, files, later, monkeypatch):
+    destination_id = await added(client, owner, files.options, keep=1)
+    await backed_up(client, owner, later, 1)
+
+    async def fails(*args, **kwargs):
+        raise destinations.DestinationFailed(ErrorCode.backup_failed)
+
+    monkeypatch.setattr(destinations, "delete", fails)
+    await backed_up(client, owner, later, 1)
+    assert (await shown(client, owner))["cleaning_failed"] is True
+    await keeps_ten(client, owner, destination_id, monkeypatch)
+    assert not await backups.take_turn()
+    assert (await shown(client, owner))["cleaning_failed"] is False
+
+
+async def test_a_download_that_nobody_reads_ends(monkeypatch):
+    monkeypatch.setattr(backups, "TRANSFER_SECONDS", 0.2)
+    ended = asyncio.Event()
+
+    async def rest():
+        try:
+            while True:
+                yield b"more"
+        finally:
+            ended.set()
+
+    async def never(*message):
+        await asyncio.Event().wait()
+
+    pieces = rest()
+    await anext(pieces)
+    await asyncio.wait_for(Download(b"first", pieces)({"type": "http", "asgi": {}}, never, never), 5)
+    assert ended.is_set()
 
 
 async def test_a_failing_destination_is_retried_and_reported_by_email_once(client, mail, owner, files, later):  # noqa: F811

@@ -26,7 +26,7 @@ FORMAT_VERSION = 1
 BACKUP_EVERY = timedelta(days=1)
 RETRY_AFTER = timedelta(hours=1)
 ALERT_AFTER = timedelta(days=2)
-ALERTS_EVERY = timedelta(minutes=10)
+ALERTS_EVERY_SECONDS = 10 * 60
 IDLE_SECONDS = 30
 RECHECK_SECONDS = 15
 TRANSFER_SECONDS = 15 * 60
@@ -145,15 +145,20 @@ async def _current(session: AsyncSession, destination_id: str) -> tuple[BackupDe
     return (row[0], row[1]) if row is not None and _in_service(row[1]) else None
 
 
-async def run(app: FastAPI) -> None:
-    alerted_at = None
+async def run_alerts(app: FastAPI) -> None:
+    while True:
+        try:
+            await send_alerts(app.state.mailer)
+        except Exception:  # noqa: BLE001
+            logger.exception("The backup alerts stopped; they go on in %s seconds", ALERTS_EVERY_SECONDS)
+        await asyncio.sleep(ALERTS_EVERY_SECONDS)
+
+
+async def run() -> None:
     while True:
         worked = False
         try:
             worked = await take_turn()
-            if alerted_at is None or clock.now() - alerted_at >= ALERTS_EVERY:
-                alerted_at = clock.now()
-                await send_alerts(app.state.mailer)
         except Exception:  # noqa: BLE001
             logger.exception("The backups stopped; they go on in %s seconds", IDLE_SECONDS)
         if not worked:
@@ -204,11 +209,10 @@ async def _next_turn() -> Turn | None:
             elif destination.waiting_since is None:
                 destination.waiting_since = now
             backs_up = waits and _may_try(destination.retry_at, now)
-            cleans = (
-                served
-                and counts.get(destination.id, 0) > destination.keep
-                and _may_try(destination.cleaning_retry_at, now)
-            )
+            has_surplus = counts.get(destination.id, 0) > destination.keep
+            if not has_surplus:
+                destination.cleaning_retry_at = None
+            cleans = served and has_surplus and _may_try(destination.cleaning_retry_at, now)
             if turn is None and (backs_up or cleans):
                 destination.attempted_at = now
                 turn = Turn(destination.id, backs_up)
@@ -301,7 +305,7 @@ async def _clean(destination_id: str) -> None:
         current = await _current(session, destination_id)
         if current is None or not _may_try(current[0].cleaning_retry_at, clock.now()):
             return
-        keep, options = current[0].keep, options_of(current[0])
+        options, is_clean = options_of(current[0]), False
         names = list(
             await session.scalars(
                 select(BackupFile.name)
@@ -309,17 +313,20 @@ async def _clean(destination_id: str) -> None:
                 .order_by(BackupFile.created_at.desc())
             )
         )
-    left = len(names)
-    if left > keep:
-        try:
-            left = await _delete_beyond(keep, destination_id, options, names)
-        except DestinationFailed:
-            pass
-    await _note(destination_id, cleaning_retry_at=clock.now() + RETRY_AFTER if left > keep else None)
+        if len(names) <= current[0].keep:
+            return
+    with suppress(DestinationFailed):
+        is_clean = await _delete_surplus(destination_id, options, names)
+    await _note(destination_id, cleaning_retry_at=None if is_clean else clock.now() + RETRY_AFTER)
 
 
-async def _delete_beyond(keep: int, destination_id: str, options: DestinationOptions, names: list[str]) -> int:
+async def _delete_surplus(destination_id: str, options: DestinationOptions, names: list[str]) -> bool:
     there = await destinations.existing(options, names, seconds=CLEANING_SECONDS)
+    async with async_session() as session:
+        current = await _current(session, destination_id)
+        if current is None:
+            return True
+        keep = current[0].keep
     surplus = [name for name in names if name in there][keep:]
     if surplus:
         await destinations.delete(options, surplus, seconds=CLEANING_SECONDS)
@@ -330,7 +337,7 @@ async def _delete_beyond(keep: int, destination_id: str, options: DestinationOpt
             delete_rows(BackupFile).where(BackupFile.destination_id == destination_id, BackupFile.name.in_(gone))
         )
         await session.commit()
-    return len(there)
+    return len(there) <= keep
 
 
 async def _note(destination_id: str, **values: object) -> None:
