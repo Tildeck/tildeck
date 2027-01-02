@@ -46,8 +46,9 @@ Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto cr
   try {
     return [
       for (final json in records)
-        if (_recordIn(json) case final record?)
-          if (_open(crypto, vaultKey, vaultId, record) case final entry? when entry is! EntryOfOneAccount) entry,
+        if (_entryIn(json, (record) => _open(crypto, vaultKey, vaultId, record)) case final entry?
+            when entry is! EntryOfOneAccount)
+          entry,
     ];
   } finally {
     vaultKey.dispose();
@@ -57,10 +58,7 @@ Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto cr
 ({List<VaultEntry> entries, int unreadable}) readOwnBackup(PersonalVault vault, Uint8List bytes) {
   final (:vaultId, kdf: _, wrapPw: _, :records) = _parse(() => utf8.decoder.fuse(json.decoder).convert(bytes));
   if (vaultId != vault.vaultId) throw const BackupException(BackupProblem.notABackup);
-  final entries = [
-    for (final json in records)
-      if (_recordIn(json) case final record?) ?vault.openBackedUp(record),
-  ];
+  final entries = [for (final json in records) ?_entryIn(json, vault.openBackedUp)];
   return (entries: entries, unreadable: records.length - entries.length);
 }
 
@@ -85,9 +83,9 @@ Future<List<VaultEntry>> readBackup(String text, String password, VaultCrypto cr
   }
 }
 
-StoredRecord? _recordIn(Object? json) {
+VaultEntry? _entryIn(Object? json, VaultEntry? Function(StoredRecord record) open) {
   try {
-    return StoredRecord.fromJson(json as Map<String, dynamic>);
+    return open(StoredRecord.fromJson(json as Map<String, dynamic>));
   } catch (_) {
     return null;
   }

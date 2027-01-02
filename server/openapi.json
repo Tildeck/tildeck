@@ -471,7 +471,7 @@
             "anyOf": [
               {
                 "maxLength": 1000,
-                "pattern": "^https?://[^\\s]+$",
+                "pattern": "^https?://[^\\s/?#@]+(/[^\\s?#]*)?$",
                 "type": "string"
               },
               {
@@ -607,7 +607,7 @@
             "anyOf": [
               {
                 "maxLength": 1000,
-                "pattern": "^https?://[^\\s]+$",
+                "pattern": "^https?://[^\\s/?#@]+(/[^\\s?#]*)?$",
                 "type": "string"
               },
               {

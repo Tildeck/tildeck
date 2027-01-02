@@ -306,32 +306,31 @@ async def _clean(destination_id: str) -> None:
         if current is None or not _may_try(current[0].cleaning_retry_at, clock.now()):
             return
         options, is_clean = options_of(current[0]), False
-        names = list(
-            await session.scalars(
-                select(BackupFile.name)
-                .where(BackupFile.destination_id == destination_id)
-                .order_by(BackupFile.created_at.desc())
-            )
+        rows = await session.execute(
+            select(BackupFile.name, BackupFile.size)
+            .where(BackupFile.destination_id == destination_id)
+            .order_by(BackupFile.created_at.desc())
         )
-        if len(names) <= current[0].keep:
+        sizes = {name: size for name, size in rows}
+        if len(sizes) <= current[0].keep:
             return
     with suppress(DestinationFailed):
-        is_clean = await _delete_surplus(destination_id, options, names)
+        is_clean = await _delete_surplus(destination_id, options, sizes)
     await _note(destination_id, cleaning_retry_at=None if is_clean else clock.now() + RETRY_AFTER)
 
 
-async def _delete_surplus(destination_id: str, options: DestinationOptions, names: list[str]) -> bool:
-    there = await destinations.existing(options, names, seconds=CLEANING_SECONDS)
+async def _delete_surplus(destination_id: str, options: DestinationOptions, sizes: dict[str, int]) -> bool:
+    there = await destinations.existing(options, sizes, seconds=CLEANING_SECONDS)
     async with async_session() as session:
         current = await _current(session, destination_id)
         if current is None:
             return True
         keep = current[0].keep
-    surplus = [name for name in names if name in there][keep:]
+    surplus = [name for name in sizes if name in there][keep:]
     if surplus:
         await destinations.delete(options, surplus, seconds=CLEANING_SECONDS)
-        there = await destinations.existing(options, names, seconds=CLEANING_SECONDS)
-    gone = [name for name in names if name not in there]
+        there = await destinations.existing(options, sizes, seconds=CLEANING_SECONDS)
+    gone = [name for name in sizes if name not in there]
     async with async_session() as session:
         await session.execute(
             delete_rows(BackupFile).where(BackupFile.destination_id == destination_id, BackupFile.name.in_(gone))
@@ -348,24 +347,35 @@ async def _note(destination_id: str, **values: object) -> None:
 
 async def send_alerts(mailer: Mailer) -> None:
     async with async_session() as session:
-        if not await is_on(session):
-            return
-        waiting = (
-            await session.execute(
-                select(BackupDestination, Account)
-                .join(Account, Account.id == BackupDestination.account_id)
-                .where(
+        waiting = list(
+            await session.scalars(
+                select(BackupDestination.id).where(
                     BackupDestination.waiting_since <= clock.now() - ALERT_AFTER,
                     BackupDestination.failure_mailed_at.is_(None),
                 )
             )
-        ).all()
-        for destination, account in waiting:
-            if not _in_service(account):
-                continue
-            place = options_of(destination).place
-            sent = await notify(
-                mailer, session, to=account.email, locale=account.locale, kind="backup_failing", place=place
-            )
-            if sent:
-                await _note(destination.id, failure_mailed_at=clock.now())
+        )
+    for destination_id in waiting:
+        await _alert(mailer, destination_id)
+
+
+async def _alert(mailer: Mailer, destination_id: str) -> None:
+    async with async_session() as session:
+        current = await _current(session, destination_id)
+        if current is None:
+            return
+        destination, account = current
+        waiting_since = destination.waiting_since
+        if waiting_since is None:
+            return
+        place = options_of(destination).place
+        if not await notify(
+            mailer, session, to=account.email, locale=account.locale, kind="backup_failing", place=place
+        ):
+            return
+        await session.execute(
+            update(BackupDestination)
+            .where(BackupDestination.id == destination_id, BackupDestination.waiting_since == waiting_since)
+            .values(failure_mailed_at=clock.now())
+        )
+        await session.commit()

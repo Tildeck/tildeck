@@ -1549,6 +1549,7 @@
   "backupAccessKey": "Access key ID",
   "backupSecretKey": "Secret access key",
   "backupBucket": "Bucket",
+  "backupAddressInvalid": "הכתובת לא נראית תקינה. יש להזין אותה בלי שם משתמש וסיסמה.",
   "backupRegion": "אזור",
   "backupPasswordInTheOpen": "הסיסמה נשלחת לשם בלי הצפנה. הגיבוי עצמו תמיד מוצפן.",
   "backupTrust": "אישור",

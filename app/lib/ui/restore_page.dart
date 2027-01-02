@@ -1,6 +1,5 @@
 import 'dart:io' show FileSystemException;
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:tildeck_api/api.dart' as api;
 
@@ -80,11 +79,11 @@ class _RestorePageState extends State<_RestorePage> {
   void _compare() {
     final backup = _backup;
     if (backup == null) return;
-    final before = {for (final item in _restoration?.items ?? const <RestoreItem>[]) item.id: item.here};
+    final before = {for (final item in _restoration?.items ?? const <RestoreItem>[]) item.id: item};
     final restoration = _restoration = Restoration(_vault, backup.entries);
     _chosen = {
       for (final item in restoration.items)
-        if (_chosen.contains(item.id) && listEquals(item.here, before[item.id])) item.id,
+        if (_chosen.contains(item.id) && before[item.id]!.changesSameAs(item)) item.id,
     };
   }
 

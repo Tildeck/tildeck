@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'copy_between_vaults.dart' show referencesOf;
 import 'entry_merge.dart';
 import 'host_folders.dart';
@@ -14,6 +16,8 @@ class RestoreItem {
   VaultEntry get entry => entries.first;
   String get id => entry.id;
   bool get isSettings => _isSetting(entry);
+
+  bool changesSameAs(RestoreItem other) => isDeleted == other.isDeleted && listEquals(here, other.here);
 }
 
 bool _isSetting(VaultEntry entry) => entry is PreferencesEntry || entry is AppSettingEntry;
@@ -57,7 +61,7 @@ class Restoration {
   void _matchContents() {
     final ids = <String, String>{};
     for (final entry in vault.everything) {
-      ids.putIfAbsent(contentOf(entry), () => entry.id);
+      if (!_backup.containsKey(entry.id)) ids.putIfAbsent(contentOf(entry), () => entry.id);
     }
     final missing = [
       for (final entry in _backup.values)
@@ -99,13 +103,18 @@ class Restoration {
 
   bool _isHere(String id) => vault.entry<VaultEntry>(_idOf(id)) != null || vault.damaged.contains(_idOf(id));
 
-  bool _canRefer<T extends VaultEntry>(String id) => vault.entry<T>(_idOf(id)) != null || _backup[id] is T;
+  bool _canRefer<T extends VaultEntry>(String id) =>
+      vault.entry<T>(_idOf(id)) != null || _backup[id] is T && !_isHere(id);
 
   bool _isSame(VaultEntry here, VaultEntry entry) {
+    if (here is SnippetEntry && entry is SnippetEntry && !_haveSameTargets(here, entry)) return false;
     final told = here is HostEntry && entry is HostEntry ? entry.changedBy({'os': here.os?.name}) : entry;
     final content = contentOf(here);
     return content == contentOf(told) || content == contentOf(told, _idOf);
   }
+
+  bool _haveSameTargets(SnippetEntry here, SnippetEntry entry) =>
+      listEquals(here.targets, entry.targets) || listEquals(here.targets, entry.targets.map(_idOf).toList());
 
   bool _isOffered(VaultEntry entry) => switch (entry) {
     UnknownEntry() ||

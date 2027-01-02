@@ -43,10 +43,9 @@ String? backupCountProblem(AppLocalizations t, String text) {
 }
 
 class ServerBackups extends StatefulWidget {
-  const ServerBackups({super.key, required this.services, this.refreshEvery = const Duration(seconds: 5)});
+  const ServerBackups({super.key, required this.services});
 
   final SyncServices services;
-  final Duration refreshEvery;
 
   @override
   State<ServerBackups> createState() => _ServerBackupsState();
@@ -62,7 +61,7 @@ class _ServerBackupsState extends State<ServerBackups> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(widget.refreshEvery, (_) {
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_answered == _latest) _load();
     });
     _load();

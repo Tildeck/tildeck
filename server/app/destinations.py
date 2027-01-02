@@ -14,10 +14,12 @@ Kind = Literal["s3", "sftp", "ftp", "webdav"]
 
 STOP_SECONDS = 5
 KEYSCAN_SECONDS = 10
+UNKNOWN_SIZE = -1
 CHUNK_BYTES = 256 * 1024
 FLAGS = ("--retries", "1", "--low-level-retries", "3", "--contimeout", "15s", "--timeout", "60s")
 HOST_KEY_TYPES = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa")
 HOST = r"^[A-Za-z0-9._:%][A-Za-z0-9._:%-]{0,252}$"
+URL = r"^https?://[^\s/?#@]+(/[^\s?#]*)?$"
 NOT_FOUND_EXIT_CODES = (3, 4)
 
 _SIGNS = (
@@ -65,10 +67,8 @@ class DestinationOptions(BaseModel):
         default=None, max_length=2000, description="SFTP: the key that the user accepted, as type and base64"
     )
     encryption: Literal["explicit", "implicit", "none"] | None = Field(default=None, description="FTP")
-    url: str | None = Field(default=None, max_length=1000, pattern=r"^https?://[^\s]+$", description="WebDAV")
-    endpoint: str | None = Field(
-        default=None, max_length=1000, pattern=r"^https?://[^\s]+$", description="S3; absent for Amazon"
-    )
+    url: str | None = Field(default=None, max_length=1000, pattern=URL, description="WebDAV")
+    endpoint: str | None = Field(default=None, max_length=1000, pattern=URL, description="S3; absent for Amazon")
     region: str | None = Field(default=None, max_length=100, description="S3")
     bucket: str | None = Field(default=None, max_length=255, pattern=r"^[A-Za-z0-9._-]+$", description="S3")
     access_key_id: str | None = Field(default=None, max_length=300, description="S3")
@@ -259,10 +259,11 @@ async def upload(
         await _rclone(options, "rcat", "--size", str(size), options.remote(name), pieces=pieces)
 
 
-async def existing(options: DestinationOptions, names: list[str], *, seconds: float) -> set[str]:
+async def existing(options: DestinationOptions, sizes: dict[str, int], *, seconds: float) -> set[str]:
     async with _at_most(seconds):
-        listed = await _rclone(options, "lsf", *_exactly(options), pieces=_lines(names))
-    return set(listed.decode().splitlines())
+        listed = await _rclone(options, "lsf", "--format", "sp", *_exactly(options), pieces=_lines(list(sizes)))
+    found = {name: int(size) for size, _, name in (line.partition(";") for line in listed.decode().splitlines())}
+    return {name for name, size in found.items() if size in (sizes.get(name), UNKNOWN_SIZE)}
 
 
 async def delete(options: DestinationOptions, names: list[str], *, seconds: float) -> None:

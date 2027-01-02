@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import secrets
 import uuid
 from datetime import timedelta
@@ -98,7 +99,7 @@ async def test_a_vault_goes_to_the_destination_and_comes_back(client, mail, owne
         res = await client.get(f"{DESTINATIONS}/{destination_id}/files/{file['id']}", headers=owner.auth)
         assert res.status_code == 200, res.text
         [name] = served.names()
-        assert (served.files / next(served.files.rglob(name)).relative_to(served.files)).read_bytes() == res.content
+        assert next(served.files.rglob(name)).read_bytes() == res.content
         assert len(res.content) == file["size"] == int(res.headers["content-length"])
         assert json.loads(res.content) == {
             "format": "tildeck-backup",
@@ -112,6 +113,12 @@ async def test_a_vault_goes_to_the_destination_and_comes_back(client, mail, owne
         assert (view["error"], view["cleaning_failed"], view["backed_up_at"]) == (None, False, file["created_at"])
         secret_values = {"password", "private_key", "passphrase", "secret_access_key"} & served.options.keys()
         assert secret_values and not any(served.options[key] in json.dumps(view) for key in secret_values)
+
+        options = destinations.DestinationOptions(**served.options)
+        for size, there in ((file["size"], {name}), (file["size"] + 1, set())):
+            assert await destinations.existing(options, {name: size, "other.json": 1}, seconds=20) == there
+        await destinations.delete(options, [name], seconds=20)
+        assert served.names() == []
 
 
 @pytest.mark.parametrize("count", [0, 1, 45])
@@ -185,17 +192,18 @@ async def test_only_the_oldest_backups_of_the_server_are_deleted(client, owner, 
     assert len(files.names()) == 3 and foreign.exists()
 
 
-async def test_the_last_backup_that_exists_is_never_deleted(client, owner, files, later):
+@pytest.mark.parametrize("lose", [lambda file: file.unlink(), lambda file: os.truncate(file, 10)])
+async def test_the_last_whole_backup_is_never_deleted(client, owner, files, later, lose):
     destination_id = await added(client, owner, files.options)
     await backed_up(client, owner, later, 1)
     [oldest] = files.names()
     await backed_up(client, owner, later, 1)
     [newest] = set(files.names()) - {oldest}
-    (files.files / "deep/backups" / newest).unlink()
+    lose(files.files / "deep/backups" / newest)
     res = await client.patch(f"{DESTINATIONS}/{destination_id}", json={"keep": 1}, headers=owner.auth)
     assert res.status_code == 204
     assert await backups.take_turn()
-    assert files.names() == [oldest]
+    assert oldest in files.names()
     assert len(await listed(client, owner, destination_id)) == 1
 
 
@@ -394,6 +402,8 @@ async def test_a_server_with_another_identity_is_refused(client, owner, tmp_path
         {"kind": "s3", "bucket": "vault"},
         {"kind": "sftp", "host": "-oProxyCommand=id", "port": 22},
         {"kind": "webdav", "url": "file:///etc"},
+        {"kind": "webdav", "url": "https://user:word@dav.example.test/files"},
+        {"kind": "webdav", "url": "https://dav.example.test/files?token=word"},
         {"kind": "webdav", "url": "https://dav.example.test", "folder": "a\nb"},
     ],
 )
@@ -402,16 +412,18 @@ async def test_incomplete_or_malformed_details_are_refused(client, owner, option
     assert (res.status_code, res.json()) == (422, {"error": "invalid_request"})
 
 
-async def test_a_file_that_is_gone_is_told_and_forgotten(client, owner, files):
+@pytest.mark.parametrize("lose", [lambda file: file.unlink(), lambda file: os.truncate(file, 0)])
+async def test_a_file_that_is_gone_is_told_and_forgotten(client, owner, files, lose):
     destination_id = await added(client, owner, files.options)
     await backups.take_turn()
     [file] = await listed(client, owner, destination_id)
-    (files.files / "deep/backups" / files.names()[0]).unlink()
+    [lost] = files.names()
+    lose(files.files / "deep/backups" / lost)
     res = await client.get(f"{DESTINATIONS}/{destination_id}/files/{file['id']}", headers=owner.auth)
     assert (res.status_code, res.json()) == (404, {"error": "backup_file_missing"})
     assert await listed(client, owner, destination_id) == []
     assert await backups.take_turn()
-    assert len(files.names()) == 1
+    assert len(set(files.names()) - {lost}) == 1
 
 
 async def test_adding_and_removing_is_logged_and_mailed(client, mail, owner, files):  # noqa: F811

@@ -15,6 +15,9 @@ import 'vault_screen.dart' show ErrorLine;
 typedef _Kind = api.DestinationOptionsKindEnum;
 typedef _Encryption = api.DestinationOptionsEncryptionEnum;
 
+final _hostForm = RegExp(r'^[A-Za-z0-9._:%][A-Za-z0-9._:%-]*$');
+final _urlForm = RegExp(r'^(https?://)?[^\s/?#@]+(/(?!/)[^\s?#]*)?$');
+
 Future<bool> showBackupDestinationPage(BuildContext context, SyncServices services) async =>
     await showPageOrDialog<bool>(
       context,
@@ -70,7 +73,7 @@ class _DestinationPageState extends State<_DestinationPage> {
 
   bool get _sendsPasswordInTheOpen => switch (_kind) {
     _Kind.ftp => _encryption == _Encryption.none,
-    _Kind.s3 || _Kind.webdav => _address.text.trim().toLowerCase().startsWith('http://'),
+    _Kind.s3 || _Kind.webdav => _address.text.trim().startsWith('http://'),
     _ => false,
   };
 
@@ -85,6 +88,9 @@ class _DestinationPageState extends State<_DestinationPage> {
   void _choose(_Kind kind) => setState(() {
     _kind = kind;
     _port.text = kind == _Kind.ftp ? '21' : '22';
+    for (final controller in [_username, _password, _privateKey, _passphrase]) {
+      controller.clear();
+    }
     _error = null;
   });
 
@@ -185,6 +191,12 @@ class _DestinationPageState extends State<_DestinationPage> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     String? required(String? v) => (v ?? '').trim().isEmpty ? t.fieldRequired : null;
+    String? address(String? v) {
+      final text = (v ?? '').trim();
+      if (text.isEmpty) return _kind == _Kind.s3 ? null : t.fieldRequired;
+      return (_hasHost ? _hostForm : _urlForm).hasMatch(text) ? null : t.backupAddressInvalid;
+    }
+
     String? port(String? v) {
       final n = int.tryParse((v ?? '').trim());
       return n == null || n < 1 || n > 65535 ? t.portInvalid : null;
@@ -275,7 +287,7 @@ class _DestinationPageState extends State<_DestinationPage> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(child: field('destinationAddress', _address, t.hostLabel, validator: required)),
+                          Expanded(child: field('destinationAddress', _address, t.hostLabel, validator: address)),
                           const SizedBox(width: 12),
                           SizedBox(
                             width: 96,
@@ -288,7 +300,7 @@ class _DestinationPageState extends State<_DestinationPage> {
                         'destinationAddress',
                         _address,
                         t.addressLabel,
-                        validator: _kind == _Kind.s3 ? null : required,
+                        validator: address,
                         onChanged: (_) => setState(() {}),
                       ),
                     if (_kind == _Kind.s3) ...[

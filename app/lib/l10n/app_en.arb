@@ -3379,6 +3379,7 @@
   "backupAccessKey": "Access key ID",
   "backupSecretKey": "Secret access key",
   "backupBucket": "Bucket",
+  "backupAddressInvalid": "This address does not look right. Enter it without a user name or password.",
   "backupRegion": "Region",
   "backupPasswordInTheOpen": "The password goes there unencrypted. The backup itself is always encrypted.",
   "backupTrust": "Trust",

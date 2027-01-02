@@ -148,6 +148,15 @@ void main() {
     expect(keyed('passwordInTheOpen'), findsNothing);
     await type(tester, 'destinationBucket', 'vault');
     await type(tester, 'destinationUsername', 'id');
+    await tester.ensureVisible(find.text('WebDAV'));
+    await tap(tester, find.text('WebDAV'));
+    await type(tester, 'destinationAddress', 'https://me:word@s3.example.test');
+    await save(tester);
+    expect(find.text(t.backupAddressInvalid), findsOneWidget);
+    await type(tester, 'destinationAddress', 's3.example.test');
+    await tap(tester, find.text('S3'));
+    expect(find.text('id'), findsNothing);
+    await type(tester, 'destinationUsername', 'id');
     await type(tester, 'destinationPassword', testSecret());
     await type(tester, 'ownerPassword', password);
     server.refusesDestination = 'backup_sign_in_refused';

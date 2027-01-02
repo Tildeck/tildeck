@@ -159,6 +159,27 @@ void main() {
     expect(vault.entry<HostEntry>('h')!.identityId, 'new');
   });
 
+  test('an entry edited to look like a deleted one does not stand in for it', () async {
+    IdentityEntry identity(String id, String username) => IdentityEntry(id: id, name: 'Ops', username: username);
+    await vault.putAll([identity('a', 'ops'), identity('b', 'root')]);
+    final backup = readOwnBackup(vault, bytes()).entries;
+    await vault.putAll([identity('b', 'ops')], deleting: ['a']);
+    final restoration = compare(backup);
+    expect(offered(restoration), {'a': true, 'b': false});
+    await restore(restoration, {'a', 'b'});
+    expect({for (final entry in vault.identities) entry.id: entry.username}, {'a': 'ops', 'b': 'root'});
+  });
+
+  test('the hosts that a snippet runs on are compared too', () async {
+    const snippet = SnippetEntry(id: 's', name: 'Update', command: 'apt update', targets: ['h']);
+    await vault.putAll([host('h'), snippet]);
+    final backup = readOwnBackup(vault, bytes()).entries;
+    await vault.put(snippet.copyWith(targets: []));
+    expect(offered(compare(backup)), {'s': false});
+    await restore(compare(backup), {'s'});
+    expect(vault.snippets.single.targets, ['h']);
+  });
+
   test('an entry that cannot be read here comes back only when it is chosen, and a newer one never', () async {
     final secret = testSecret();
     await vault.putAll([
@@ -237,6 +258,9 @@ void main() {
       isEmpty,
     );
     expect(offered(compare([...backup, host('h')])), {'db': true, 'h': true});
+    await vault.put(const UnknownEntry(id: 'h', type: 'host', data: {}));
+    expect(compare([...backup, host('h')]).items, isEmpty);
+    await vault.delete('h');
     await restore(compare([...backup, host('h')]), {'db'});
     expect(vault.entry<HostEntry>('h'), isNotNull);
   });
@@ -247,9 +271,14 @@ void main() {
     final records = file['records'] as List;
     (records[0] as Map)['ct'] = 'not base64!';
     (records[1] as Map)['ct'] = base64.encode(List.filled(64, 1));
+    records.add({
+      ...records[2] as Map,
+      'id': 'short',
+      'nonce': base64.encode([1]),
+    });
     records.addAll([null, 7]);
     final read = readOwnBackup(vault, utf8.encode(jsonEncode(file)));
-    expect((read.entries.length, read.unreadable), (1, 4));
+    expect((read.entries.length, read.unreadable), (1, 5));
   });
 
   test('a file of another vault or cut in the middle is refused', () async {
